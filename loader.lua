@@ -1,0 +1,108 @@
+--==============================================================================
+-- EXORA loader. Run:
+--   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/nova-assets/main/loader.lua"))()
+--
+-- It only works out WHICH GAME it is in and starts that game's script (games/<name>.lua). The game script pulls the UI library
+-- (main.lua) itself, describes the menu and brings the game logic.
+--
+--   main.lua          UI library (loader window, menu, theme, config) - knows nothing about any game
+--   loader.lua        this file: game detection -> game script
+--   games/<name>.lua  one per game: loadstring(main.lua) + that game's menu pages and features
+--
+-- A game is recognised by its PlaceId / GameId, or by a characteristic instance (a part / folder that only that game has), which
+-- also catches copies, private places and reserved servers whose ids differ. To add a game: write games/<name>.lua and add a row to GAMES.
+--
+-- After a teleport (server hop, rejoin) the loader is queued to run again in the new server (queue_on_teleport);
+-- getgenv().EXORA_NO_QUEUE = true switches that off.
+--
+-- Testing: set getgenv().EXORA_BASE = "http://127.0.0.1:8766/" first to load everything from a local server;
+-- getgenv().EXORA_GAME = "boomhood" forces a game script whatever the place is.
+--==============================================================================
+local ENV = (getgenv and getgenv()) or _G
+local RAW = "https://raw.githubusercontent.com/n1xvare/nova-assets/main/"
+ENV.EXORA_BASE = ENV.EXORA_BASE or RAW                    -- where main.lua, games/ and assets/ are fetched from
+local BASE = ENV.EXORA_BASE
+
+-- path = { "Workspace", "Ignored", "Drop" }: every name must exist one below the other (service first)
+local function has(path)
+    local cur = game
+    for _, name in ipairs(path) do
+        cur = cur and cur:FindFirstChild(name)
+        if not cur then return false end
+    end
+    return true
+end
+local function all(...)
+    local paths = { ... }
+    return function() for _, p in ipairs(paths) do if not has(p) then return false end end return true end
+end
+
+local GAMES = {
+    {
+        id = "boomhood", name = "Boom Hood", script = "games/boomhood.lua",
+        placeIds = { 113415569818535 },
+        gameIds = { 10749136746 },
+        -- characteristic parts of this game (Da Hood-like): the Ignored/Drop folder and the MainEvent remote
+        detect = all({ "Workspace", "Ignored", "Drop" }, { "ReplicatedStorage", "MainEvent" }),
+    },
+    {
+        id = "ugc189707", name = "Game 189707", script = "games/ugc189707.lua",
+        placeIds = { 189707 },
+        gameIds = { 65241 },
+    },
+}
+
+local function find()
+    if ENV.EXORA_GAME then
+        for _, g in ipairs(GAMES) do if g.id == ENV.EXORA_GAME then return g, "forced" end end
+    end
+    for _, g in ipairs(GAMES) do
+        for _, id in ipairs(g.placeIds or {}) do if game.PlaceId == id then return g, "PlaceId" end end
+        for _, id in ipairs(g.gameIds or {}) do if game.GameId == id then return g, "GameId" end end
+    end
+    for _, g in ipairs(GAMES) do
+        if g.detect then
+            local ok, hit = pcall(g.detect)
+            if ok and hit then return g, "part" end
+        end
+    end
+end
+
+local function notify(text)
+    warn("EXORA: " .. text)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", { Title = "EXORA", Text = text, Duration = 6 })
+    end)
+end
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local game_, how = find()
+if not game_ then
+    -- the characteristic parts may still be streaming in: look once more after a moment
+    task.wait(3)
+    game_, how = find()
+end
+if not game_ then
+    return notify("this game is not supported (PlaceId " .. game.PlaceId .. ")")
+end
+
+-- A server hop, a rejoin or any other teleport starts a new session: the menu would be gone. So the executor is asked to run this
+-- loader again as soon as the next place has loaded (once per server: the job id tells servers apart).
+do
+    local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+    if queue and not ENV.EXORA_NO_QUEUE and ENV.EXORA_QUEUED_JOB ~= game.JobId then
+        ENV.EXORA_QUEUED_JOB = game.JobId
+        local again = ("getgenv().EXORA_BASE = %q\nloadstring(game:HttpGet(%q .. \"loader.lua?t=\" .. os.time()))()"):format(BASE, BASE)
+        pcall(queue, again)
+    end
+end
+
+local ok, src = pcall(function() return game:HttpGet(BASE .. game_.script .. "?t=" .. os.time()) end)   -- ?t= skips the CDN cache
+if not ok or type(src) ~= "string" or #src < 50 then
+    return notify("could not download " .. game_.script .. ": " .. tostring(src))
+end
+local fn, err = loadstring(src, "=" .. game_.script)
+if not fn then return notify(game_.script .. ": " .. tostring(err)) end
+local ran, runErr = pcall(fn)
+if not ran then notify(game_.name .. " failed to start: " .. tostring(runErr)) end
