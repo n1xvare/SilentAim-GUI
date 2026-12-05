@@ -285,79 +285,30 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            if args[1] == "ShootGun" and type(args[4]) == "table" then
-                local origin = workspace.CurrentCamera.CFrame.Position
-
-                -- build a synthetic pellet aimed at a target part
-                local function makePellet(part)
-                    local pos = part.Position
-                    local dir = (origin - pos).Unit
-                    return { Result1 = pos, AimPosition = pos, Result2 = part, Result3 = dir }
-                end
-
-                -- extend range: if no valid hits (all out of range), inject pellets at target
-                if extrange() and targeting and target_part then
-                    local hasHit = false
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                            hasHit = true; break
-                        end
-                    end
-                    if not hasHit then
-                        local headPart = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
-                        args[4] = {}
-                        for i = 1, 5 do table.insert(args[4], makePellet(headPart)) end
-                    end
-                end
-
-                -- force head: replace all hit parts with Head
-                if forcehead() then
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                            local head = b.Result2.Parent and b.Result2.Parent:FindFirstChild("Head")
-                            if head then
-                                b.Result2 = head; b.Result1 = head.Position
-                                if b.AimPosition ~= nil then b.AimPosition = head.Position end
-                            end
-                        end
-                    end
-                end
-
-                -- one shot: inject many head pellets directly (guarantees kill)
-                if oneshot() then
-                    local hitPart = nil
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                            hitPart = b.Result2.Parent and b.Result2.Parent:FindFirstChild("Head") or b.Result2
-                            break
-                        end
-                    end
-                    if not hitPart and targeting and target_part then
-                        hitPart = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
-                    end
-                    if hitPart then
-                        local mult = {}
-                        local n = pelletMult()
-                        for i = 1, n do table.insert(mult, makePellet(hitPart)) end
-                        args[4] = mult
-                    end
-                end
-
-                -- rapid fire: fire extra shots in same tick
-                if rapidfire() then
-                    local extra = extraShots()
-                    for i = 1, extra do
-                        old_nc(self, table.unpack(args, 1, args.n))
-                    end
-                end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-
             if enabled() and targeting then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
                 if args[1] == "ShootGun" and type(args[4]) == "table" then
+                    -- 0) extend range: inject hits if no pellets connected
+                    if extrange() then
+                        local hasHit = false
+                        for _, b in ipairs(args[4]) do
+                            if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
+                                hasHit = true; break
+                            end
+                        end
+                        if not hasHit then
+                            local head = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
+                            local pos  = head.Position
+                            args[4] = {}
+                            for i = 1, 5 do
+                                table.insert(args[4], { Result1 = pos, AimPosition = pos, Result2 = head, Result3 = (origin - pos).Unit })
+                            end
+                        end
+                    end
+
+                    -- 1) silent aim redirect
                     if cluster() then
                         for _, b in ipairs(args[4]) do
                             if type(b) == "table" then
@@ -374,6 +325,41 @@ local function features(ctx)
                             end
                         end
                     end
+
+                    local function makePellet(part)
+                        local pos = part.Position
+                        return { Result1 = pos, AimPosition = pos, Result2 = part, Result3 = (origin - pos).Unit }
+                    end
+                    local headOf = function(part)
+                        return part.Parent and part.Parent:FindFirstChild("Head") or part
+                    end
+
+                    -- 2) force head
+                    if forcehead() then
+                        for _, b in ipairs(args[4]) do
+                            if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
+                                local h = headOf(b.Result2)
+                                b.Result2 = h; b.Result1 = h.Position
+                                if b.AimPosition ~= nil then b.AimPosition = h.Position end
+                            end
+                        end
+                    end
+
+                    -- 3) one shot: replace pellets with N head hits
+                    if oneshot() then
+                        local h = headOf(target_part)
+                        local mult = {}
+                        for i = 1, pelletMult() do table.insert(mult, makePellet(h)) end
+                        args[4] = mult
+                    end
+
+                    -- 4) rapid fire
+                    if rapidfire() then
+                        for i = 1, extraShots() do
+                            old_nc(self, table.unpack(args, 1, args.n))
+                        end
+                    end
+
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
