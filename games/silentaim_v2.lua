@@ -20,11 +20,9 @@ local PAGES = {
             K("Toggle Key", "RightAlt"),
         }},
         { name = "Damage", id = "DMG", left = {
-            T("Rapid Fire",    false),
-            T("Dmg Mult",      false),
+            T("Rapid Fire", false),
         }, right = {
-            S("Extra Shots",   1,  1, 10, "x"),
-            S("Dmg Multiplier", 5, 1, 20, "x"),
+            S("Extra Shots", 1, 1, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -55,8 +53,6 @@ local function features(ctx)
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
     local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
-    local function dmgmult()    return Values[DM .. "Dmg Mult"] end
-    local function dmgMultVal() return Values[DM .. "Dmg Multiplier"] or 5 end
 
     -- ── scatter: 200-point body sampling ──────────────────────────────
 
@@ -284,13 +280,7 @@ local function features(ctx)
                             end
                         end
                     end
-                    -- dmg mult: multiply numeric damage args (args[5]/args[6])
-                    if dmgmult() then
-                        local m = dmgMultVal()
-                        if type(args[5]) == "number" then args[5] = args[5] * m end
-                        if type(args[6]) == "number" then args[6] = args[6] * m end
-                    end
-                    -- rapid fire: fire N extra shots
+                    -- rapid fire: fire N extra shots (table variant — shotgun)
                     if rapidfire() then
                         for i = 1, extraShots() do
                             old_nc(self, table.unpack(args, 1, args.n))
@@ -301,6 +291,12 @@ local function features(ctx)
 
                 if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                    -- rapid fire: revolver variant
+                    if rapidfire() then
+                        for i = 1, extraShots() do
+                            old_nc(self, table.unpack(args, 1, args.n))
+                        end
+                    end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
