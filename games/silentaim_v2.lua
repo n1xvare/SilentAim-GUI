@@ -19,16 +19,6 @@ local PAGES = {
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
         }},
-        { name = "Damage", id = "DMG", left = {
-            T("One Shot",      false),
-            T("Rapid Fire",    false),
-            T("Force Head",    false),
-            T("Extend Range",  false),
-        }, right = {
-            S("Pellet Mult",   10,  1,  50, "x"),
-            S("Extra Shots",    1,  1,  10, "x"),
-            S("Range",        500, 50, 2000, " st"),
-        }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
@@ -52,14 +42,6 @@ local function features(ctx)
     local function scatter()    return Values[P .. "Scatter (200 pts)"] end
     local function proximity()  return Values[P .. "Proximity to Mouse"] end
     local function cluster()    return Values[P .. "Cluster Pellets"] end
-    local D = "Aim/DMG/"
-    local function oneshot()     return Values[D .. "One Shot"] end
-    local function pelletMult()  return Values[D .. "Pellet Mult"] or 10 end
-    local function rapidfire()   return Values[D .. "Rapid Fire"] end
-    local function extraShots()  return Values[D .. "Extra Shots"] or 1 end
-    local function forcehead()    return Values[D .. "Force Head"] end
-    local function extrange()     return Values[D .. "Extend Range"] end
-    local function rangeVal()     return Values[D .. "Range"] or 500 end
     local function fov()        return Values[P .. "FOV"] or 250 end
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
@@ -253,23 +235,6 @@ local function features(ctx)
     local c0 = lp.Character; if c0 then hookChar(c0) end
     track(lp.CharacterAdded:Connect(hookChar))
 
-    -- ── extend range: patch Range NumberValue in current tool ──────────
-
-    track(RunService.Heartbeat:Connect(function()
-        if not extrange() then return end
-        local char = lp.Character
-        if not char then return end
-        for _, obj in ipairs(char:GetChildren()) do
-            if obj:IsA("Tool") then
-                for _, v in ipairs(obj:GetDescendants()) do
-                    if v:IsA("NumberValue") and v.Name:lower() == "range" then
-                        v.Value = rangeVal()
-                    end
-                end
-            end
-        end
-    end))
-
     -- ── __namecall hook ────────────────────────────────────────────────
 
     local mt      = getrawmetatable(game)
@@ -290,25 +255,6 @@ local function features(ctx)
                 local dir    = (target_pos - origin).Unit
 
                 if args[1] == "ShootGun" and type(args[4]) == "table" then
-                    -- 0) extend range: inject hits if no pellets connected
-                    if extrange() then
-                        local hasHit = false
-                        for _, b in ipairs(args[4]) do
-                            if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                                hasHit = true; break
-                            end
-                        end
-                        if not hasHit then
-                            local head = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
-                            local pos  = head.Position
-                            args[4] = {}
-                            for i = 1, 5 do
-                                table.insert(args[4], { Result1 = pos, AimPosition = pos, Result2 = head, Result3 = (origin - pos).Unit })
-                            end
-                        end
-                    end
-
-                    -- 1) silent aim redirect
                     if cluster() then
                         for _, b in ipairs(args[4]) do
                             if type(b) == "table" then
@@ -325,41 +271,6 @@ local function features(ctx)
                             end
                         end
                     end
-
-                    local function makePellet(part)
-                        local pos = part.Position
-                        return { Result1 = pos, AimPosition = pos, Result2 = part, Result3 = (origin - pos).Unit }
-                    end
-                    local headOf = function(part)
-                        return part.Parent and part.Parent:FindFirstChild("Head") or part
-                    end
-
-                    -- 2) force head
-                    if forcehead() then
-                        for _, b in ipairs(args[4]) do
-                            if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                                local h = headOf(b.Result2)
-                                b.Result2 = h; b.Result1 = h.Position
-                                if b.AimPosition ~= nil then b.AimPosition = h.Position end
-                            end
-                        end
-                    end
-
-                    -- 3) one shot: replace pellets with N head hits
-                    if oneshot() then
-                        local h = headOf(target_part)
-                        local mult = {}
-                        for i = 1, pelletMult() do table.insert(mult, makePellet(h)) end
-                        args[4] = mult
-                    end
-
-                    -- 4) rapid fire
-                    if rapidfire() then
-                        for i = 1, extraShots() do
-                            old_nc(self, table.unpack(args, 1, args.n))
-                        end
-                    end
-
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
