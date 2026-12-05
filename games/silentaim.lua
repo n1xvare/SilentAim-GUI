@@ -641,6 +641,7 @@ local steps = {
             end))
         end)
         task.wait(0.4)
+        pcall(setthreadidentity, 8)
         return "Anticheat bypassed"
     end, 0.1 },
     { "Checking executor", function()
