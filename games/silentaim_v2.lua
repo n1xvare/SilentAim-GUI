@@ -286,40 +286,63 @@ local function features(ctx)
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
             if args[1] == "ShootGun" and type(args[4]) == "table" then
-                -- force head: replace hit part with Head for every pellet
-                if forcehead() then
-                    local headPart = nil
+                local origin = workspace.CurrentCamera.CFrame.Position
+
+                -- build a synthetic pellet aimed at a target part
+                local function makePellet(part)
+                    local pos = part.Position
+                    local dir = (origin - pos).Unit
+                    return { Result1 = pos, AimPosition = pos, Result2 = part, Result3 = dir }
+                end
+
+                -- extend range: if no valid hits (all out of range), inject pellets at target
+                if extrange() and targeting and target_part then
+                    local hasHit = false
                     for _, b in ipairs(args[4]) do
                         if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
-                            local char = b.Result2.Parent
-                            if char then
-                                headPart = char:FindFirstChild("Head") or b.Result2
+                            hasHit = true; break
+                        end
+                    end
+                    if not hasHit then
+                        local headPart = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
+                        args[4] = {}
+                        for i = 1, 5 do table.insert(args[4], makePellet(headPart)) end
+                    end
+                end
+
+                -- force head: replace all hit parts with Head
+                if forcehead() then
+                    for _, b in ipairs(args[4]) do
+                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
+                            local head = b.Result2.Parent and b.Result2.Parent:FindFirstChild("Head")
+                            if head then
+                                b.Result2 = head; b.Result1 = head.Position
+                                if b.AimPosition ~= nil then b.AimPosition = head.Position end
                             end
+                        end
+                    end
+                end
+
+                -- one shot: inject many head pellets directly (guarantees kill)
+                if oneshot() then
+                    local hitPart = nil
+                    for _, b in ipairs(args[4]) do
+                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
+                            hitPart = b.Result2.Parent and b.Result2.Parent:FindFirstChild("Head") or b.Result2
                             break
                         end
                     end
-                    if headPart then
-                        for _, b in ipairs(args[4]) do
-                            if type(b) == "table" then
-                                b.Result2 = headPart
-                                b.Result1 = headPart.Position
-                                if b.AimPosition ~= nil then b.AimPosition = headPart.Position end
-                            end
-                        end
+                    if not hitPart and targeting and target_part then
+                        hitPart = target_part.Parent and target_part.Parent:FindFirstChild("Head") or target_part
+                    end
+                    if hitPart then
+                        local mult = {}
+                        local n = pelletMult()
+                        for i = 1, n do table.insert(mult, makePellet(hitPart)) end
+                        args[4] = mult
                     end
                 end
-                -- one shot: multiply pellets
-                if oneshot() then
-                    local orig = args[4]
-                    local mult = {}
-                    local n    = pelletMult()
-                    for i = 1, n do
-                        for _, b in ipairs(orig) do
-                            table.insert(mult, b)
-                        end
-                    end
-                    args[4] = mult
-                end
+
                 -- rapid fire: fire extra shots in same tick
                 if rapidfire() then
                     local extra = extraShots()
