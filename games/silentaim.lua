@@ -4,11 +4,11 @@ local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/Silent
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
 local T, S, K = EXORA.T, EXORA.S, EXORA.K
 
--- ---------------------------------------------------------------- pages
+-- ---------------------------------------------------------------- menu rows
 
 local PAGES = {
-    { name = "Silent Aim", id = "SA", icon = "target", tabs = {
-        { name = "Config", id = "Config", left = {
+    { name = "Aim", id = "Aim", icon = "crosshair", tabs = {
+        { name = "Silent Aim", id = "SA", left = {
             T("Silent Aim Enabled", false),
             T("Team Check",         true),
             S("FOV",        250, 50, 600, " px"),
@@ -19,7 +19,7 @@ local PAGES = {
     }},
 }
 
--- ---------------------------------------------------------------- features
+-- ---------------------------------------------------------------- game logic
 
 local function features(ctx)
     local Values, track = ctx.Values, ctx.track
@@ -29,10 +29,12 @@ local function features(ctx)
     local UserInputService = game:GetService("UserInputService")
     local lp               = Players.LocalPlayer
 
-    local function cfg_enabled()    return Values["SA/Config/Silent Aim Enabled"] end
-    local function cfg_teamcheck()  return Values["SA/Config/Team Check"] end
-    local function cfg_fov()        return Values["SA/Config/FOV"] or 250 end
-    local function cfg_prediction() return Values["SA/Config/Prediction"] or 0.14 end
+    -- helpers to read config from EXORA Values
+    local P = "Aim/SA/"
+    local function enabled()    return Values[P .. "Silent Aim Enabled"] end
+    local function teamcheck()  return Values[P .. "Team Check"] end
+    local function fov()        return Values[P .. "FOV"] or 250 end
+    local function prediction() return Values[P .. "Prediction"] or 0.14 end
 
     -- ── targeting ──────────────────────────────────────────────────────
 
@@ -53,7 +55,7 @@ local function features(ctx)
         local best, bd = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p == lp then continue end
-            if cfg_teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
+            if teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
             local char = p.Character
             if not isAlive(char) then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
@@ -61,7 +63,7 @@ local function features(ctx)
             local sc, on = cam:WorldToViewportPoint(part.Position)
             if not on then continue end
             local d = (Vector2.new(sc.X, sc.Y) - center).Magnitude
-            if d < cfg_fov() and d < bd then best = p; bd = d end
+            if d < fov() and d < bd then best = p; bd = d end
         end
         return best
     end
@@ -84,10 +86,10 @@ local function features(ctx)
         local center = Vector2.new(vp.X / 2, vp.Y / 2)
         if circle then
             circle.Position = center
-            circle.Radius   = cfg_fov()
-            circle.Visible  = cfg_enabled()
+            circle.Radius   = fov()
+            circle.Visible  = enabled() and true or false
         end
-        if not cfg_enabled() then
+        if not enabled() then
             targeting = false; target_char = nil
             if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
             return
@@ -99,7 +101,7 @@ local function features(ctx)
             local root = char:FindFirstChild("HumanoidRootPart")
             if part then
                 local vel   = root and root.AssemblyLinearVelocity or Vector3.zero
-                target_pos  = part.Position + vel * cfg_prediction()
+                target_pos  = part.Position + vel * prediction()
                 target_part = part
                 target_char = char
                 targeting   = true
@@ -111,7 +113,7 @@ local function features(ctx)
         if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
     end))
 
-    -- ── gun / mouse remote hook ────────────────────────────────────────
+    -- ── mouse remote + gun hook ────────────────────────────────────────
 
     local mouse_remote = nil
     local mouse_arg    = nil
@@ -120,7 +122,7 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
-            if cfg_enabled() and targeting and mouse_remote then
+            if enabled() and targeting and mouse_remote then
                 mouse_remote:FireServer(mouse_arg, target_pos)
             end
         end)
@@ -144,20 +146,22 @@ local function features(ctx)
     local old_nc  = mt.__namecall
     local old_idx = mt.__index
     setreadonly(mt, false)
-    mt.__index = newcclosure(function(self, key) return old_idx(self, key) end)
+    mt.__index    = newcclosure(function(self, key) return old_idx(self, key) end)
     mt.__namecall = newcclosure(function(self, ...)
         local method = getnamecallmethod()
         if method == "FireServer" and not checkcaller() then
             local args = table.pack(...)
-            -- sniff the MousePos remote on first fire
+
+            -- sniff MousePos remote on first fire
             if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
                 mouse_remote = self; mouse_arg = args[1]
             end
-            if cfg_enabled() and targeting then
-                local cam    = workspace.CurrentCamera
-                local origin = cam.CFrame.Position
+
+            if enabled() and targeting then
+                local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
-                -- ShootGun with bullet table (shotgun / multi-pellet)
+
+                -- ShootGun bullet-table variant (shotgun / multi-pellet)
                 if args[1] == "ShootGun" and type(args[4]) == "table" then
                     for _, b in ipairs(args[4]) do
                         if type(b) == "table" then
@@ -168,11 +172,13 @@ local function features(ctx)
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
-                -- ShootGun single-shot
+
+                -- ShootGun single-shot Vector3 variant
                 if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
+
                 -- backdoor variant
                 if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
@@ -184,6 +190,7 @@ local function features(ctx)
     end)
     setreadonly(mt, true)
 
+    -- restore hooks and circle on EXORA unload
     track({ Disconnect = function()
         setreadonly(mt, false); mt.__namecall = old_nc; mt.__index = old_idx; setreadonly(mt, true)
         if circle then pcall(function() circle:Remove() end) end
@@ -202,17 +209,24 @@ local function features(ctx)
 
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
-        local kName = Values["SA/Config/Toggle Key"] or "RightAlt"
+        local kName = Values[P .. "Toggle Key"] or "RightAlt"
         local kCode = keyOf(kName)
         if kCode and inp.KeyCode == kCode then
-            Values["SA/Config/Silent Aim Enabled"] = not Values["SA/Config/Silent Aim Enabled"]
+            Values[P .. "Silent Aim Enabled"] = not Values[P .. "Silent Aim Enabled"]
         end
     end))
 end
 
--- ---------------------------------------------------------------- start
+-- ---------------------------------------------------------------- loader + start
 
-local L = EXORA.Loader.new({ title = "silent aim", minTime = 2.0 })
-if L:Run({ { "Loading silent aim...", nil, 0.5 } }, 0, 60) then
+local L = EXORA.Loader.new({ title = "silent aim", minTime = 2.5 })
+local steps = {
+    { "Checking executor", function()
+        return "Executor: " .. table.concat({ identifyexecutor and identifyexecutor() or "unknown" }, " ")
+    end, 0.5 },
+    { "Preparing interface...", nil, 0.4 },
+}
+
+if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "silentaim", pages = PAGES, features = features })
 end
