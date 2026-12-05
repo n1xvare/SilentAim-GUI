@@ -1,4 +1,45 @@
 local ENV = (getgenv and getgenv()) or _G
+
+-- ── adonis bypass ─────────────────────────────────────────────────────────────
+pcall(function()
+    local debugMode = false
+    local hooked = {}
+    setthreadidentity(2)
+    local detectedFunc, killFunc
+    for _, v in ipairs(getgc(true)) do
+        if typeof(v) == "table" then
+            local d = rawget(v, "Detected")
+            local k = rawget(v, "Kill")
+            if typeof(d) == "function" and not detectedFunc then
+                detectedFunc = d
+                hookfunction(detectedFunc, function(action, info)
+                    if debugMode and action ~= "_" then
+                        warn("adonis flagged: " .. tostring(action) .. " | " .. tostring(info))
+                    end
+                    return true
+                end)
+                table.insert(hooked, detectedFunc)
+            end
+            if rawget(v, "Variables") and rawget(v, "Process") and typeof(k) == "function" and not killFunc then
+                killFunc = k
+                hookfunction(killFunc, function(info)
+                    if debugMode then warn("adonis tried to kill: " .. tostring(info)) end
+                end)
+                table.insert(hooked, killFunc)
+            end
+        end
+    end
+    local oldInfo
+    oldInfo = hookfunction(getrenv().debug.info, newcclosure(function(...)
+        local a = ...
+        if detectedFunc and a == detectedFunc then return coroutine.yield(coroutine.running()) end
+        return oldInfo(...)
+    end))
+    task.wait(0.4)
+    setthreadidentity(8)
+    warn("adonis bypassed")
+end)
+
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
@@ -604,46 +645,6 @@ end
 
 local L = EXORA.Loader.new({ title = "silent aim", minTime = 2.5 })
 local steps = {
-    { "Bypassing anticheat...", function()
-        pcall(function()
-            local debugMode = false
-            local hooked    = {}
-            setthreadidentity(2)
-            local detectedFunc, killFunc
-            for _, v in ipairs(getgc(true)) do
-                if typeof(v) == "table" then
-                    local d = rawget(v, "Detected")
-                    local k = rawget(v, "Kill")
-                    if typeof(d) == "function" and not detectedFunc then
-                        detectedFunc = d
-                        hookfunction(detectedFunc, function(action, info, nocrash)
-                            if debugMode and action ~= "_" then
-                                warn("adonis flagged: " .. tostring(action) .. " | " .. tostring(info))
-                            end
-                            return true
-                        end)
-                        table.insert(hooked, detectedFunc)
-                    end
-                    if rawget(v, "Variables") and rawget(v, "Process") and typeof(k) == "function" and not killFunc then
-                        killFunc = k
-                        hookfunction(killFunc, function(info)
-                            if debugMode then warn("adonis tried to kill: " .. tostring(info)) end
-                        end)
-                        table.insert(hooked, killFunc)
-                    end
-                end
-            end
-            local oldInfo
-            oldInfo = hookfunction(getrenv().debug.info, newcclosure(function(...)
-                local a = ...
-                if detectedFunc and a == detectedFunc then return coroutine.yield(coroutine.running()) end
-                return oldInfo(...)
-            end))
-        end)
-        task.wait(0.4)
-        pcall(setthreadidentity, 8)
-        return "Anticheat bypassed"
-    end, 0.1 },
     { "Checking executor", function()
         return "Executor: " .. table.concat({ identifyexecutor and identifyexecutor() or "unknown" }, " ")
     end, 0.5 },
