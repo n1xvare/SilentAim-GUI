@@ -254,6 +254,20 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
+            -- one shot: multiply pellets regardless of silent aim state
+            if oneshot() and args[1] == "ShootGun" and type(args[4]) == "table" then
+                local orig = args[4]
+                local mult = {}
+                local n    = pelletMult()
+                for i = 1, n do
+                    for _, b in ipairs(orig) do
+                        table.insert(mult, b)
+                    end
+                end
+                args[4] = mult
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+
             if enabled() and targeting then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
@@ -274,17 +288,6 @@ local function features(ctx)
                                 break
                             end
                         end
-                    end
-                    if oneshot() then
-                        local orig = args[4]
-                        local mult = {}
-                        local n    = pelletMult()
-                        for i = 1, n do
-                            for _, b in ipairs(orig) do
-                                table.insert(mult, b)
-                            end
-                        end
-                        args[4] = mult; args.n = #args
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
