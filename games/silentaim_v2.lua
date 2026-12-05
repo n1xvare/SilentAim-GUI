@@ -16,9 +16,13 @@ local PAGES = {
             T("Cluster Pellets",    false),
         }, right = {
             S("FOV",        250,  50, 600, " px"),
-            S("Prediction", 140,   0, 500, ""),   -- stored ×1000 (140 = 0.140 s)
+            S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
         }},
+        { name = "AimViewer", id = "AV", left = {
+            T("AimViewer Enabled", true),
+            K("AimViewer Key", "RightControl"),
+        }, right = {} },
     }},
 }
 
@@ -309,6 +313,288 @@ local function features(ctx)
             Values[P .. "Silent Aim Enabled"] = not Values[P .. "Silent Aim Enabled"]
         end
     end))
+
+    -- ================================================================
+    -- AimViewer
+    -- ================================================================
+
+    local AV = "Aim/AV/"
+    local function avEnabled() return Values[AV .. "AimViewer Enabled"] end
+
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local mouse2            = lp:GetMouse()
+
+    local MainModule
+    pcall(function()
+        MainModule = require(ReplicatedStorage:WaitForChild("MainModule", 3))
+    end)
+
+    local function getHandle(character)
+        if MainModule then
+            local ok, gun = pcall(function() return MainModule.GunHold(character) end)
+            if ok and gun and gun[1] then
+                local h = gun[1]:FindFirstChild("Handle")
+                if h and h:IsA("BasePart") then return h end
+            end
+        end
+        for _, obj in ipairs(character:GetChildren()) do
+            if obj:IsA("Tool") then
+                local h = obj:FindFirstChild("Handle")
+                if h and h:IsA("BasePart") then return h end
+            end
+        end
+        return character:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function getAimPos(character, isSelf)
+        local be = character:FindFirstChild("BodyEffects")
+        if be then
+            local mp = be:FindFirstChild("MousePos")
+            if mp then return mp.Value end
+        end
+        if isSelf then return mouse2.Hit.Position end
+        return nil
+    end
+
+    local Ignored = workspace:FindFirstChild("Ignored")
+    if not Ignored then
+        Ignored = Instance.new("Folder")
+        Ignored.Name = "Ignored"
+        Ignored.Parent = workspace
+    end
+
+    local function makeTracer(from, to, color)
+        local dir = to - from
+        if dir.Magnitude < 1 then return nil end
+        local len = math.clamp(dir.Magnitude, 5, 500)
+        local p = Instance.new("Part")
+        p.Name         = "AVTracer"
+        p.Anchored     = true
+        p.CanCollide   = false
+        p.CanQuery     = false
+        p.CanTouch     = false
+        p.Shape        = Enum.PartType.Cylinder
+        p.Size         = Vector3.new(len, 0.08, 0.08)
+        p.Transparency = 0.2
+        p.Material     = Enum.Material.Neon
+        p.BrickColor   = BrickColor.new(color)
+        p.CFrame       = CFrame.new(from, from + dir.Unit) * CFrame.new(0, 0, -len * 0.5) * CFrame.Angles(0, math.pi / 2, 0)
+        p.Parent       = Ignored
+        return p
+    end
+
+    local function findPlayerByName(name)
+        local low = name:lower()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Name:lower() == low or p.DisplayName:lower() == low then return p end
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Name:lower():find(low, 1, true) or p.DisplayName:lower():find(low, 1, true) then return p end
+        end
+        return nil
+    end
+
+    -- floating input panel
+    local avGui
+    pcall(function()
+        avGui = Instance.new("ScreenGui")
+        avGui.Name           = "AimViewerGui"
+        avGui.ResetOnSpawn   = false
+        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        avGui.Parent         = typeof(gethui) == "function" and gethui() or game:GetService("CoreGui")
+    end)
+    if not avGui or not avGui.Parent then
+        avGui = Instance.new("ScreenGui")
+        avGui.Name           = "AimViewerGui"
+        avGui.ResetOnSpawn   = false
+        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        avGui.Parent         = lp:WaitForChild("PlayerGui")
+    end
+
+    local function mkFrame(props, parent)
+        local f = Instance.new("Frame")
+        for k,v in pairs(props) do f[k] = v end
+        f.Parent = parent; return f
+    end
+    local function mkLabel(props, parent)
+        local l = Instance.new("TextLabel")
+        for k,v in pairs(props) do l[k] = v end
+        l.Parent = parent; return l
+    end
+    local function mkButton(props, parent)
+        local b = Instance.new("TextButton")
+        for k,v in pairs(props) do b[k] = v end
+        b.Parent = parent; return b
+    end
+    local function mkCorner(r, parent)
+        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r); c.Parent = parent
+    end
+    local function mkStroke(col, t, parent)
+        local s = Instance.new("UIStroke"); s.Color = col; s.Thickness = t; s.Parent = parent
+    end
+
+    local panel = mkFrame({
+        Size = UDim2.new(0, 260, 0, 100),
+        Position = UDim2.new(0, 40, 0, 220),
+        BackgroundColor3 = Color3.fromRGB(13, 13, 17),
+        BorderSizePixel = 0, Active = true,
+    }, avGui)
+    mkCorner(10, panel)
+    mkStroke(Color3.fromRGB(50, 50, 65), 1, panel)
+
+    local titleBar = mkFrame({
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundColor3 = Color3.fromRGB(21, 21, 29),
+        BorderSizePixel = 0,
+    }, panel)
+    mkCorner(10, titleBar)
+    mkFrame({ Size = UDim2.new(1,0,0,10), Position = UDim2.new(0,0,1,-10),
+        BackgroundColor3 = Color3.fromRGB(21,21,29), BorderSizePixel=0 }, titleBar)
+    mkLabel({
+        Size = UDim2.new(1,-10,1,0), Position = UDim2.new(0,10,0,0),
+        BackgroundTransparency = 1, Text = "AIMVIEWER",
+        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
+        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
+    }, titleBar)
+
+    -- drag
+    do
+        local drag, dstart, dpos = false, nil, nil
+        titleBar.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                drag = true; dstart = inp.Position; dpos = panel.Position
+            end
+        end)
+        titleBar.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
+        end)
+        UserInputService.InputChanged:Connect(function(inp)
+            if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
+                local d = inp.Position - dstart
+                panel.Position = UDim2.new(dpos.X.Scale, dpos.X.Offset+d.X, dpos.Y.Scale, dpos.Y.Offset+d.Y)
+            end
+        end)
+    end
+
+    local nickBox = Instance.new("TextBox")
+    nickBox.Size = UDim2.new(1, -100, 0, 24)
+    nickBox.Position = UDim2.new(0, 8, 0, 36)
+    nickBox.BackgroundColor3 = Color3.fromRGB(21,21,29)
+    nickBox.Text = ""
+    nickBox.PlaceholderText = "ник игрока..."
+    nickBox.PlaceholderColor3 = Color3.fromRGB(80,80,100)
+    nickBox.TextColor3 = Color3.fromRGB(210,210,232)
+    nickBox.TextSize = 12
+    nickBox.Font = Enum.Font.Gotham
+    nickBox.BorderSizePixel = 0
+    nickBox.ClearTextOnFocus = false
+    nickBox.Parent = panel
+    mkCorner(6, nickBox)
+    mkStroke(Color3.fromRGB(40,40,55), 1, nickBox)
+    local np = Instance.new("UIPadding"); np.PaddingLeft = UDim.new(0,6); np.Parent = nickBox
+
+    local trackBtn = mkButton({
+        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-88,0,36),
+        BackgroundColor3 = Color3.fromRGB(50,120,220),
+        Text = "Track", TextColor3 = Color3.white, TextSize = 11,
+        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
+    }, panel)
+    mkCorner(6, trackBtn)
+
+    local clearBtn = mkButton({
+        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-44,0,36),
+        BackgroundColor3 = Color3.fromRGB(140,40,40),
+        Text = "Clear", TextColor3 = Color3.white, TextSize = 11,
+        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
+    }, panel)
+    mkCorner(6, clearBtn)
+
+    local statusLbl = mkLabel({
+        Size = UDim2.new(1,-16,0,18), Position = UDim2.new(0,8,0,68),
+        BackgroundTransparency = 1, Text = "Target: none",
+        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
+        Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
+    }, panel)
+
+    local avTarget = nil
+
+    local function refreshStatus()
+        if avTarget then
+            statusLbl.Text = "Target: " .. avTarget
+            statusLbl.TextColor3 = Color3.fromRGB(220,80,80)
+        else
+            statusLbl.Text = "Target: none"
+            statusLbl.TextColor3 = Color3.fromRGB(115,115,150)
+        end
+    end
+
+    trackBtn.MouseButton1Click:Connect(function()
+        local nick = nickBox.Text:match("^%s*(.-)%s*$")
+        if nick == "" then return end
+        local found = findPlayerByName(nick)
+        if found then
+            avTarget = found.Name; refreshStatus()
+        else
+            statusLbl.Text = "не найден: " .. nick
+            statusLbl.TextColor3 = Color3.fromRGB(180,180,50)
+        end
+    end)
+
+    clearBtn.MouseButton1Click:Connect(function()
+        avTarget = nil; refreshStatus()
+    end)
+
+    track(RunService.Heartbeat:Connect(function()
+        panel.Visible = avEnabled()
+    end))
+
+    track(UserInputService.InputBegan:Connect(function(inp, gpe)
+        if gpe then return end
+        local kCode = keyOf(Values[AV .. "AimViewer Key"] or "RightControl")
+        if kCode and inp.KeyCode == kCode then
+            Values[AV .. "AimViewer Enabled"] = not Values[AV .. "AimViewer Enabled"]
+        end
+    end))
+
+    local selfTracer, targetTracer = nil, nil
+
+    track(RunService.Heartbeat:Connect(function()
+        if selfTracer   then selfTracer:Destroy();   selfTracer   = nil end
+        if targetTracer then targetTracer:Destroy(); targetTracer = nil end
+        if not avEnabled() then return end
+
+        local char = lp.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                local handle = getHandle(char)
+                local aim    = getAimPos(char, true)
+                if handle and aim then
+                    selfTracer = makeTracer(handle.Position, aim, "Bright green")
+                end
+            end
+        end
+
+        if avTarget then
+            local tp = findPlayerByName(avTarget)
+            if tp and tp.Character then
+                local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
+                if hum2 and hum2.Health > 0 then
+                    local handle2 = getHandle(tp.Character)
+                    local aim2    = getAimPos(tp.Character, false)
+                    if handle2 and aim2 then
+                        targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+                    end
+                end
+            end
+        end
+    end))
+
+    track({ Disconnect = function()
+        if selfTracer   then pcall(function() selfTracer:Destroy()   end) end
+        if targetTracer then pcall(function() targetTracer:Destroy() end) end
+        pcall(function() avGui:Destroy() end)
+    end })
 end
 
 -- ---------------------------------------------------------------- loader + start
