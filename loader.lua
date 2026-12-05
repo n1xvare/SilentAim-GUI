@@ -51,7 +51,7 @@ local GAMES = {
         gameIds = { 65241 },
     },
     {
-        id = "silentaim", name = "Silent Aim", script = "games/silentaim.lua",
+        id = "silentaim", name = "Silent Aim", script = "games/silentaim_v2.lua",
         placeIds = { 72718817924627 },
     },
 }
