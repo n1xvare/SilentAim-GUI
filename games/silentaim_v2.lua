@@ -20,12 +20,14 @@ local PAGES = {
             K("Toggle Key", "RightAlt"),
         }},
         { name = "Damage", id = "DMG", left = {
-            T("One Shot",    false),
-            T("Rapid Fire",  false),
-            T("Force Head",  false),
+            T("One Shot",      false),
+            T("Rapid Fire",    false),
+            T("Force Head",    false),
+            T("Extend Range",  false),
         }, right = {
-            S("Pellet Mult",  10,  1, 50, "x"),
-            S("Extra Shots",   1,  1, 10, "x"),
+            S("Pellet Mult",   10,  1,  50, "x"),
+            S("Extra Shots",    1,  1,  10, "x"),
+            S("Range",        500, 50, 2000, " st"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -55,7 +57,9 @@ local function features(ctx)
     local function pelletMult()  return Values[D .. "Pellet Mult"] or 10 end
     local function rapidfire()   return Values[D .. "Rapid Fire"] end
     local function extraShots()  return Values[D .. "Extra Shots"] or 1 end
-    local function forcehead()   return Values[D .. "Force Head"] end
+    local function forcehead()    return Values[D .. "Force Head"] end
+    local function extrange()     return Values[D .. "Extend Range"] end
+    local function rangeVal()     return Values[D .. "Range"] or 500 end
     local function fov()        return Values[P .. "FOV"] or 250 end
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
@@ -248,6 +252,23 @@ local function features(ctx)
     end
     local c0 = lp.Character; if c0 then hookChar(c0) end
     track(lp.CharacterAdded:Connect(hookChar))
+
+    -- ── extend range: patch Range NumberValue in current tool ──────────
+
+    track(RunService.Heartbeat:Connect(function()
+        if not extrange() then return end
+        local char = lp.Character
+        if not char then return end
+        for _, obj in ipairs(char:GetChildren()) do
+            if obj:IsA("Tool") then
+                for _, v in ipairs(obj:GetDescendants()) do
+                    if v:IsA("NumberValue") and v.Name:lower() == "range" then
+                        v.Value = rangeVal()
+                    end
+                end
+            end
+        end
+    end))
 
     -- ── __namecall hook ────────────────────────────────────────────────
 
