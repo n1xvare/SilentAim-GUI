@@ -14,14 +14,17 @@ local PAGES = {
             T("Scatter (200 pts)",  true),
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
-            T("One Shot",           false),
-            T("Rapid Fire",         false),
         }, right = {
-            S("FOV",          250,  50, 600, " px"),
-            S("Prediction",   140,   0, 500, ""),
-            S("Pellet Mult",   10,   1,  50, "x"),
-            S("Extra Shots",    1,   1,  10, "x"),
+            S("FOV",        250,  50, 600, " px"),
+            S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
+        }},
+        { name = "Damage", id = "DMG", left = {
+            T("One Shot",   false),
+            T("Rapid Fire", false),
+        }, right = {
+            S("Pellet Mult",  10,  1, 50, "x"),
+            S("Extra Shots",   1,  1, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -46,10 +49,11 @@ local function features(ctx)
     local function scatter()    return Values[P .. "Scatter (200 pts)"] end
     local function proximity()  return Values[P .. "Proximity to Mouse"] end
     local function cluster()    return Values[P .. "Cluster Pellets"] end
-    local function oneshot()     return Values[P .. "One Shot"] end
-    local function pelletMult()  return Values[P .. "Pellet Mult"] or 10 end
-    local function rapidfire()   return Values[P .. "Rapid Fire"] end
-    local function extraShots()  return Values[P .. "Extra Shots"] or 1 end
+    local D = "Aim/DMG/"
+    local function oneshot()     return Values[D .. "One Shot"] end
+    local function pelletMult()  return Values[D .. "Pellet Mult"] or 10 end
+    local function rapidfire()   return Values[D .. "Rapid Fire"] end
+    local function extraShots()  return Values[D .. "Extra Shots"] or 1 end
     local function fov()        return Values[P .. "FOV"] or 250 end
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
