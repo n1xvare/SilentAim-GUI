@@ -1,7 +1,7 @@
 ﻿# NOVA – glass UI for Roblox (Potassium)
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/nova-assets/main/loader.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/loader.lua"))()
 ```
 The loader shows a small window with a live log (executor check, download, assets, build) and opens the menu when it is done.
 

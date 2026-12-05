@@ -1,5 +1,5 @@
 local ENV = (getgenv and getgenv()) or _G
-local OFFICIAL = "https://raw.githubusercontent.com/n1xvare/nova-assets/main/"
+local OFFICIAL = "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 local BASE = ENV.EXORA_BASE or OFFICIAL
 
 --==============================================================================

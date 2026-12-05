@@ -4,7 +4,7 @@
 --   `features(ctx)` later.
 --==============================================================================
 local ENV = (getgenv and getgenv()) or _G
-local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/nova-assets/main/"
+local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()   -- ?t= skips the CDN cache
 local T, S, D = EXORA.T, EXORA.S, EXORA.D

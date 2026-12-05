@@ -1,7 +1,7 @@
 --==============================================================================
 -- EXORA standalone loader for ENTRANCE MILITARY: runs ONLY the anticheat bypass. No menu, no main.lua, no network fetch -
 -- the bypass (same code as bypass/entrance.lua) is embedded below, so this one file is enough:
---   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/nova-assets/main/entrance_loader.lua"))()
+--   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/entrance_loader.lua"))()
 --   (the repo is private: from a local server, or paste/execute the file directly)
 -- Runs once per session (the bypass hooks __namecall). Re-run after a rejoin; getgenv().EXORA_BYPASS_LOADED = nil forces a rerun.
 --==============================================================================

@@ -1,6 +1,6 @@
 --==============================================================================
 -- EXORA loader. Run:
---   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/nova-assets/main/loader.lua"))()
+--   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/loader.lua"))()
 --
 -- It only works out WHICH GAME it is in and starts that game's script (games/<name>.lua). The game script pulls the UI library
 -- (main.lua) itself, describes the menu and brings the game logic.
