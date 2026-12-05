@@ -11,9 +11,12 @@ local PAGES = {
         { name = "Silent Aim", id = "SA", left = {
             T("Silent Aim Enabled", false),
             T("Team Check",         true),
-            S("FOV",        250, 50, 600, " px"),
-            S("Prediction", 0.14, 0, 0.5, ""),
+            T("Scatter (200 pts)",  true),
+            T("Proximity to Mouse", true),
+            T("Cluster Pellets",    false),
         }, right = {
+            S("FOV",        250,  50, 600, " px"),
+            S("Prediction", 140,   0, 500, ""),   -- stored ×1000 (140 = 0.140 s)
             K("Toggle Key", "RightAlt"),
         }},
     }},
@@ -29,14 +32,68 @@ local function features(ctx)
     local UserInputService = game:GetService("UserInputService")
     local lp               = Players.LocalPlayer
 
-    -- helpers to read config from EXORA Values
     local P = "Aim/SA/"
     local function enabled()    return Values[P .. "Silent Aim Enabled"] end
     local function teamcheck()  return Values[P .. "Team Check"] end
+    local function scatter()    return Values[P .. "Scatter (200 pts)"] end
+    local function proximity()  return Values[P .. "Proximity to Mouse"] end
+    local function cluster()    return Values[P .. "Cluster Pellets"] end
     local function fov()        return Values[P .. "FOV"] or 250 end
-    local function prediction() return Values[P .. "Prediction"] or 0.14 end
+    local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
-    -- ── targeting ──────────────────────────────────────────────────────
+    -- ── scatter: 200-point body sampling ──────────────────────────────
+
+    local SAMPLE_PARTS = {
+        "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
+        "LeftUpperArm",  "LeftLowerArm",  "LeftHand",
+        "RightUpperArm", "RightLowerArm", "RightHand",
+        "LeftUpperLeg",  "LeftLowerLeg",  "LeftFoot",
+        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+        "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg",
+    }
+    local FRAC_OFFSETS = {
+        Vector3.new(0,0,0),    Vector3.new(0,.42,0),   Vector3.new(0,-.42,0),
+        Vector3.new(.38,0,0),  Vector3.new(-.38,0,0),  Vector3.new(0,0,.38),
+        Vector3.new(0,0,-.38), Vector3.new(.28,.28,0),  Vector3.new(-.28,.28,0),
+        Vector3.new(.28,-.28,0), Vector3.new(-.28,-.28,0),
+        Vector3.new(0,.20,.28), Vector3.new(0,-.20,.28),
+    }
+
+    local ptCache, ptCacheChar = {}, nil
+    local function getPoints(char)
+        if char == ptCacheChar then return ptCache end
+        ptCacheChar = char; ptCache = {}
+        for _, name in ipairs(SAMPLE_PARTS) do
+            local part = char:FindFirstChild(name)
+            if part then
+                local sz = part.Size
+                for _, f in ipairs(FRAC_OFFSETS) do
+                    table.insert(ptCache, { part = part, offset = Vector3.new(sz.X*f.X, sz.Y*f.Y, sz.Z*f.Z) })
+                end
+            end
+        end
+        return ptCache
+    end
+
+    local function getClosestPoint(char, screenPos)
+        local cam  = workspace.CurrentCamera
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local vel  = root and root.AssemblyLinearVelocity or Vector3.zero
+        local pred = prediction()
+        local pts  = getPoints(char)
+        local bestD, bestPos, bestPart = math.huge, nil, nil
+        for _, pt in ipairs(pts) do
+            local wpos = (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred
+            local sc, on = cam:WorldToViewportPoint(wpos)
+            if on then
+                local d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude
+                if d < bestD then bestD = d; bestPos = wpos; bestPart = pt.part end
+            end
+        end
+        return bestPos, bestPart
+    end
+
+    -- ── targeting state ────────────────────────────────────────────────
 
     local target_pos  = Vector3.zero
     local target_part = nil
@@ -48,10 +105,10 @@ local function features(ctx)
         return h and h.Health > 0
     end
 
+    -- FOV check against mouse position
     local function getTarget()
-        local cam    = workspace.CurrentCamera
-        local vp     = cam.ViewportSize
-        local center = Vector2.new(vp.X / 2, vp.Y / 2)
+        local cam      = workspace.CurrentCamera
+        local mousePos = UserInputService:GetMouseLocation()
         local best, bd = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p == lp then continue end
@@ -62,13 +119,13 @@ local function features(ctx)
             if not part then continue end
             local sc, on = cam:WorldToViewportPoint(part.Position)
             if not on then continue end
-            local d = (Vector2.new(sc.X, sc.Y) - center).Magnitude
+            local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
             if d < fov() and d < bd then best = p; bd = d end
         end
         return best
     end
 
-    -- ── FOV circle ─────────────────────────────────────────────────────
+    -- ── FOV circle (follows mouse) ─────────────────────────────────────
 
     local circle
     pcall(function()
@@ -81,11 +138,10 @@ local function features(ctx)
     end)
 
     track(RunService.RenderStepped:Connect(function()
-        local cam    = workspace.CurrentCamera
-        local vp     = cam.ViewportSize
-        local center = Vector2.new(vp.X / 2, vp.Y / 2)
+        local cam      = workspace.CurrentCamera
+        local mousePos = UserInputService:GetMouseLocation()
         if circle then
-            circle.Position = center
+            circle.Position = mousePos
             circle.Radius   = fov()
             circle.Visible  = enabled() and true or false
         end
@@ -97,20 +153,55 @@ local function features(ctx)
         local t = getTarget()
         if t and t.Character then
             local char = t.Character
-            local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-            local root = char:FindFirstChild("HumanoidRootPart")
-            if part then
-                local vel   = root and root.AssemblyLinearVelocity or Vector3.zero
-                target_pos  = part.Position + vel * prediction()
-                target_part = part
-                target_char = char
-                targeting   = true
-                if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
-                return
+            target_char = char
+            if scatter() then
+                local sp = proximity() and mousePos or Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+                local pos, part = getClosestPoint(char, sp)
+                if pos then
+                    target_pos = pos; target_part = part; targeting = true
+                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    return
+                end
+            else
+                local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if part then
+                    local vel = root and root.AssemblyLinearVelocity or Vector3.zero
+                    target_pos = part.Position + vel * prediction()
+                    target_part = part; targeting = true
+                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    return
+                end
             end
         end
         targeting = false; target_char = nil
         if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
+    end))
+
+    -- ── beam redirect (cluster mode only) ─────────────────────────────
+
+    track(workspace.DescendantAdded:Connect(function(obj)
+        if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
+        if not (enabled() and targeting and cluster()) then return end
+        local att0 = obj.Attachment0; local att1 = obj.Attachment1
+        if not (att0 and att1 and att0.Parent and att1.Parent) then return end
+        local myChar = lp.Character
+        if myChar then
+            local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
+                if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
+            end
+        end
+        local par      = att1.Parent
+        local localPos = par.CFrame:PointToObjectSpace(target_pos)
+        att1.Position  = localPos
+        local hbConn
+        hbConn = RunService.Heartbeat:Connect(function()
+            if not (obj.Parent and att1.Parent) then hbConn:Disconnect(); return end
+            att1.Position = localPos
+        end)
+        task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
     end))
 
     -- ── mouse remote + gun hook ────────────────────────────────────────
@@ -151,35 +242,39 @@ local function features(ctx)
         local method = getnamecallmethod()
         if method == "FireServer" and not checkcaller() then
             local args = table.pack(...)
-
-            -- sniff MousePos remote on first fire
             if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
                 mouse_remote = self; mouse_arg = args[1]
+                warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-
             if enabled() and targeting then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
-                -- ShootGun bullet-table variant (shotgun / multi-pellet)
                 if args[1] == "ShootGun" and type(args[4]) == "table" then
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" then
-                            b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
-                            if b.AimPosition ~= nil then b.AimPosition = target_pos end
-                            break
+                    if cluster() then
+                        for _, b in ipairs(args[4]) do
+                            if type(b) == "table" then
+                                b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
+                                if b.AimPosition ~= nil then b.AimPosition = target_pos end
+                            end
+                        end
+                    else
+                        for _, b in ipairs(args[4]) do
+                            if type(b) == "table" then
+                                b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
+                                if b.AimPosition ~= nil then b.AimPosition = target_pos end
+                                break
+                            end
                         end
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
-                -- ShootGun single-shot Vector3 variant
                 if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
-                -- backdoor variant
                 if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     return old_nc(self, table.unpack(args, 1, args.n))
@@ -190,7 +285,6 @@ local function features(ctx)
     end)
     setreadonly(mt, true)
 
-    -- restore hooks and circle on EXORA unload
     track({ Disconnect = function()
         setreadonly(mt, false); mt.__namecall = old_nc; mt.__index = old_idx; setreadonly(mt, true)
         if circle then pcall(function() circle:Remove() end) end
@@ -226,7 +320,6 @@ local steps = {
     end, 0.5 },
     { "Preparing interface...", nil, 0.4 },
 }
-
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "silentaim", pages = PAGES, features = features })
 end
