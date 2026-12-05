@@ -19,7 +19,7 @@
 -- getgenv().EXORA_GAME = "boomhood" forces a game script whatever the place is.
 --==============================================================================
 local ENV = (getgenv and getgenv()) or _G
-local RAW = "https://raw.githubusercontent.com/n1xvare/nova-assets/main/"
+local RAW = "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 ENV.EXORA_BASE = ENV.EXORA_BASE or RAW                    -- where main.lua, games/ and assets/ are fetched from
 local BASE = ENV.EXORA_BASE
 
@@ -49,6 +49,10 @@ local GAMES = {
         id = "ugc189707", name = "Game 189707", script = "games/ugc189707.lua",
         placeIds = { 189707 },
         gameIds = { 65241 },
+    },
+    {
+        id = "silentaim", name = "Silent Aim", script = "games/silentaim.lua",
+        placeIds = { 72718817924627 },
     },
 }
 
