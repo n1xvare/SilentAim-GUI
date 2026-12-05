@@ -15,10 +15,12 @@ local PAGES = {
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
             T("One Shot",           false),
+            T("Rapid Fire",         false),
         }, right = {
             S("FOV",          250,  50, 600, " px"),
             S("Prediction",   140,   0, 500, ""),
             S("Pellet Mult",   10,   1,  50, "x"),
+            S("Extra Shots",    1,   1,  10, "x"),
             K("Toggle Key", "RightAlt"),
         }},
         { name = "AimViewer", id = "AV", left = {
@@ -44,8 +46,10 @@ local function features(ctx)
     local function scatter()    return Values[P .. "Scatter (200 pts)"] end
     local function proximity()  return Values[P .. "Proximity to Mouse"] end
     local function cluster()    return Values[P .. "Cluster Pellets"] end
-    local function oneshot()    return Values[P .. "One Shot"] end
-    local function pelletMult() return Values[P .. "Pellet Mult"] or 10 end
+    local function oneshot()     return Values[P .. "One Shot"] end
+    local function pelletMult()  return Values[P .. "Pellet Mult"] or 10 end
+    local function rapidfire()   return Values[P .. "Rapid Fire"] end
+    local function extraShots()  return Values[P .. "Extra Shots"] or 1 end
     local function fov()        return Values[P .. "FOV"] or 250 end
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
@@ -254,17 +258,26 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            -- one shot: multiply pellets regardless of silent aim state
-            if oneshot() and args[1] == "ShootGun" and type(args[4]) == "table" then
-                local orig = args[4]
-                local mult = {}
-                local n    = pelletMult()
-                for i = 1, n do
-                    for _, b in ipairs(orig) do
-                        table.insert(mult, b)
+            if args[1] == "ShootGun" and type(args[4]) == "table" then
+                -- one shot: multiply pellets
+                if oneshot() then
+                    local orig = args[4]
+                    local mult = {}
+                    local n    = pelletMult()
+                    for i = 1, n do
+                        for _, b in ipairs(orig) do
+                            table.insert(mult, b)
+                        end
+                    end
+                    args[4] = mult
+                end
+                -- rapid fire: fire extra shots in same tick
+                if rapidfire() then
+                    local extra = extraShots()
+                    for i = 1, extra do
+                        old_nc(self, table.unpack(args, 1, args.n))
                     end
                 end
-                args[4] = mult
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
 
