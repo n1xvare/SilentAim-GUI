@@ -19,9 +19,7 @@ local PAGES = {
             S("Prediction", 140,   0, 500, ""),   -- stored ×1000 (140 = 0.140 s)
             K("Toggle Key", "RightAlt"),
         }},
-    }},
-    { name = "AimViewer", id = "AV", icon = "radar", tabs = {
-        { name = "Config", id = "Config", left = {
+        { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
         }, right = {} },
@@ -320,7 +318,7 @@ local function features(ctx)
     -- AimViewer
     -- ================================================================
 
-    local AV = "AV/Config/"
+    local AV = "Aim/AV/"
     local function avEnabled() return Values[AV .. "AimViewer Enabled"] end
 
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
