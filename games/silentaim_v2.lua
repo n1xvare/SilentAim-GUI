@@ -20,8 +20,9 @@ local PAGES = {
             K("Toggle Key", "RightAlt"),
         }},
         { name = "Damage", id = "DMG", left = {
-            T("One Shot",   false),
-            T("Rapid Fire", false),
+            T("One Shot",    false),
+            T("Rapid Fire",  false),
+            T("Force Head",  false),
         }, right = {
             S("Pellet Mult",  10,  1, 50, "x"),
             S("Extra Shots",   1,  1, 10, "x"),
@@ -54,6 +55,7 @@ local function features(ctx)
     local function pelletMult()  return Values[D .. "Pellet Mult"] or 10 end
     local function rapidfire()   return Values[D .. "Rapid Fire"] end
     local function extraShots()  return Values[D .. "Extra Shots"] or 1 end
+    local function forcehead()   return Values[D .. "Force Head"] end
     local function fov()        return Values[P .. "FOV"] or 250 end
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
@@ -263,6 +265,28 @@ local function features(ctx)
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
             if args[1] == "ShootGun" and type(args[4]) == "table" then
+                -- force head: replace hit part with Head for every pellet
+                if forcehead() then
+                    local headPart = nil
+                    for _, b in ipairs(args[4]) do
+                        if type(b) == "table" and b.Result2 and typeof(b.Result2) == "Instance" then
+                            local char = b.Result2.Parent
+                            if char then
+                                headPart = char:FindFirstChild("Head") or b.Result2
+                            end
+                            break
+                        end
+                    end
+                    if headPart then
+                        for _, b in ipairs(args[4]) do
+                            if type(b) == "table" then
+                                b.Result2 = headPart
+                                b.Result1 = headPart.Position
+                                if b.AimPosition ~= nil then b.AimPosition = headPart.Position end
+                            end
+                        end
+                    end
+                end
                 -- one shot: multiply pellets
                 if oneshot() then
                     local orig = args[4]
