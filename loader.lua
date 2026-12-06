@@ -56,8 +56,8 @@ local GAMES = {
     },
     {
         id = "deshood", name = "Des Hood", script = "games/deshood.lua",
-        placeIds = { 128225198869243 },
-        gameIds  = { 10781174241 },
+        placeIds = { 128225198869243, 70664629667557 },
+        gameIds  = { 10781174241, 10781473376 },
         -- Des Hood has Stands folder in RS (distinguishes it from boomhood)
         detect   = all({ "ReplicatedStorage", "Stands" }),
     },
