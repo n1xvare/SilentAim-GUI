@@ -26,7 +26,7 @@ local PAGES = {
         { name = "Damage", id = "DMG", left = {
             T("Rapid Fire", false),
         }, right = {
-            S("Extra Shots", 1, 1, 10, "x"),
+            S("Extra Shots", 5, 1, 20, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -90,7 +90,19 @@ local function features(ctx)
 
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
-    local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
+    local function extraShots(handle)
+        local base = Values[DM .. "Extra Shots"] or 5
+        if handle then
+            local tool = pcall(function() return handle.Parent end) and handle.Parent
+            local name = (tool and tool.Name) or ""
+            if name:find("Double%-Barrel") or name:find("DB ") or name:find("DB]") then
+                return math.min(base, 1)   -- DB mag = 2
+            elseif name:find("Tactical") or name:find("Revolver") or name:find("Deagle") or name:find("Pistol") then
+                return math.min(base, 5)   -- these mag = 6
+            end
+        end
+        return base
+    end
     local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
 
     -- migrate stale SA Method value from old config (old Cyrillic strings)
@@ -444,7 +456,7 @@ local function features(ctx)
                         end
                     end
                     if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
@@ -452,7 +464,7 @@ local function features(ctx)
                 if isShootGun and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
@@ -460,7 +472,7 @@ local function features(ctx)
                 if isBackdoor and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
@@ -468,7 +480,7 @@ local function features(ctx)
 
             -- rapid fire without SA (or SA on but no target yet)
             if rapidfire() and (isShootGun or isBackdoor) then
-                for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
         end
