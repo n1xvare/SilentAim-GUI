@@ -24,11 +24,16 @@ local PAGES = {
             D("FOV Color", "Red", { "Red", "White", "Blue", "Green", "Gray" }),
         }},
         { name = "Damage", id = "DMG", left = {
-            T("Rapid Fire", false),
             T("Damage Boost", false),
         }, right = {
-            S("Extra Shots", 5, 1, 20, "x"),
             S("Damage Mult", 2, 2, 10, "x"),
+        }},
+        { name = "Rapid Fire", id = "RF", left = {
+            T("Server RF",   false),
+            T("Auto Fire",   false),
+        }, right = {
+            S("Extra Shots",    5,  1,  20, "x"),
+            S("AF Delay (ms)", 10,  1, 100, "ms"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -100,20 +105,9 @@ local function features(ctx)
     local function prediction() return (Values[P .. "Prediction"] or 140) / 1000 end
 
     local DM = "Aim/DMG/"
-    local function rapidfire()  return Values[DM .. "Rapid Fire"] end
-    local function extraShots(handle)
-        local base = Values[DM .. "Extra Shots"] or 5
-        if handle then
-            local tool = pcall(function() return handle.Parent end) and handle.Parent
-            local name = (tool and tool.Name) or ""
-            if name:find("Double%-Barrel") or name:find("DB ") or name:find("DB]") then
-                return math.min(base, 1)   -- DB mag = 2
-            elseif name:find("Tactical") or name:find("Revolver") or name:find("Deagle") or name:find("Pistol") then
-                return math.min(base, 5)   -- these mag = 6
-            end
-        end
-        return base
-    end
+    local RF = "Aim/RF/"
+    local function rapidfire()  return Values[RF .. "Server RF"] end
+    local function extraShots() return Values[RF .. "Extra Shots"] or 5 end
     local function dmgBoost()   return Values[DM .. "Damage Boost"] end
     local function dmgMult()    return dmgBoost() and (Values[DM .. "Damage Mult"] or 2) or 1 end
     local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
@@ -469,7 +463,7 @@ local function features(ctx)
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                    for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
@@ -478,7 +472,7 @@ local function features(ctx)
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                    for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
@@ -487,7 +481,7 @@ local function features(ctx)
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                    for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
@@ -496,7 +490,7 @@ local function features(ctx)
             local mult = dmgMult()
             if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
             if rapidfire() then
-                for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
             if mult > 1 then
@@ -507,6 +501,32 @@ local function features(ctx)
     end)
     setreadonly(mt, true)
 
+
+    -- ── Auto Fire (gist RF v2: MB1 hold → tool:Activate() per Heartbeat) ───────
+    local function autoFire()  return Values[RF .. "Auto Fire"] end
+    local function afDelay()   return (Values[RF .. "AF Delay (ms)"] or 10) / 1000 end
+
+    local afDown    = false
+    local afLastFire = 0
+
+    track(UserInputService.InputBegan:Connect(function(inp, gpe)
+        if gpe then return end
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then afDown = true end
+    end))
+    track(UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then afDown = false end
+    end))
+    track(RunService.Heartbeat:Connect(function()
+        if not autoFire() or not afDown then return end
+        local now = tick()
+        if now - afLastFire < afDelay() then return end
+        local char = lp.Character
+        if not char then return end
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool then return end
+        afLastFire = now
+        tool:Activate()
+    end))
 
     -- ── ESP (juju style) ──────────────────────────────────────────────────────
 
