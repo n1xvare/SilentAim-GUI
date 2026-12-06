@@ -14,8 +14,8 @@ local PAGES = {
             T("Scatter (200 pts)",  true),
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
-            D("SA Method", "Манипуляция ShootGun", { "Подставка MousePos", "Манипуляция ShootGun" }),
         }, right = {
+            D("SA Method", "Манипуляция ShootGun", { "Подставка MousePos", "Манипуляция ShootGun" }),
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
