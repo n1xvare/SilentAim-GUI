@@ -835,129 +835,104 @@ local function features(ctx)
         return nil
     end
 
-    -- AimViewer overlay panel — lives inside EXORA_OV so it's properly cleaned up and dockable
-    local OV = ENV.EXORA_OV
+    -- AimViewer overlay — EXORA-styled glass panel inside EXORA_OV
+    local OV  = ENV.EXORA_OV
+    local cn  = ctx.new
+    local rg  = ctx.reg
+    local tf  = ctx.setFont
+    local cc  = ctx.corner
 
-    local function mkFrame(props, parent)
-        local f = Instance.new("Frame")
-        for k,v in pairs(props) do f[k] = v end
-        f.Parent = parent; return f
-    end
-    local function mkLabel(props, parent)
-        local l = Instance.new("TextLabel")
-        for k,v in pairs(props) do l[k] = v end
-        l.Parent = parent; return l
-    end
-    local function mkButton(props, parent)
-        local b = Instance.new("TextButton")
-        for k,v in pairs(props) do b[k] = v end
-        b.Parent = parent; return b
-    end
-    local function mkCorner(r, parent)
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r); c.Parent = parent
-    end
-    local function mkStroke(col, t, parent)
-        local s = Instance.new("UIStroke"); s.Color = col; s.Thickness = t; s.Parent = parent
-    end
-
-    local panel = mkFrame({
-        Size = UDim2.new(0, 260, 0, 100),
+    local panel = OV.glass("Frame", {
+        Size = UDim2.fromOffset(260, 108),
         AnchorPoint = Vector2.new(0, 0),
-        BackgroundColor3 = Color3.fromRGB(13, 13, 17),
-        BorderSizePixel = 0, Active = true,
-    }, OV.gui)
-    mkCorner(10, panel)
-    mkStroke(Color3.fromRGB(50, 50, 65), 1, panel)
+        Active = true, ClipsDescendants = true,
+    }, OV.gui, 10)
 
-    local titleBar = mkFrame({
-        Size = UDim2.new(1, 0, 0, 28),
-        BackgroundColor3 = Color3.fromRGB(21, 21, 29),
-        BorderSizePixel = 0,
-    }, panel)
-    mkCorner(10, titleBar)
-    mkFrame({ Size = UDim2.new(1,0,0,10), Position = UDim2.new(0,0,1,-10),
-        BackgroundColor3 = Color3.fromRGB(21,21,29), BorderSizePixel=0 }, titleBar)
-    mkLabel({
-        Size = UDim2.new(1,-10,1,0), Position = UDim2.new(0,10,0,0),
-        BackgroundTransparency = 1, Text = "AIMVIEWER",
-        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
-        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
-    }, titleBar)
+    local titleBar = cn("Frame", { Size = UDim2.new(1,0,0,30), BackgroundTransparency = 1 }, panel)
+    OV.lbl(titleBar, 10, "sub", Enum.FontWeight.Bold, {
+        Text = "AIMVIEWER",
+        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -38, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
 
-    -- drag via EXORA_OV (saves position in config, dockable to menu)
     local avGrip = OV.gripBtn(panel)
-    avGrip.Position = UDim2.new(1, -26, 0, 3)
+    avGrip.Position = UDim2.new(1, -26, 0, 4)
     local avDragW = OV.drag(panel, titleBar, "AimViewer", avGrip, {
         zones = {"right", "left", "top_right", "bottom_right"}
     })
 
-    local nickBox = Instance.new("TextBox")
-    nickBox.Size = UDim2.new(1, -100, 0, 24)
-    nickBox.Position = UDim2.new(0, 8, 0, 36)
-    nickBox.BackgroundColor3 = Color3.fromRGB(21,21,29)
-    nickBox.Text = ""
-    nickBox.PlaceholderText = "РЅРёРє РёРіСЂРѕРєР°..."
-    nickBox.PlaceholderColor3 = Color3.fromRGB(80,80,100)
-    nickBox.TextColor3 = Color3.fromRGB(210,210,232)
-    nickBox.TextSize = 12
-    nickBox.Font = Enum.Font.Gotham
-    nickBox.BorderSizePixel = 0
-    nickBox.ClearTextOnFocus = false
-    nickBox.Parent = panel
-    mkCorner(6, nickBox)
-    mkStroke(Color3.fromRGB(40,40,55), 1, nickBox)
-    local np = Instance.new("UIPadding"); np.PaddingLeft = UDim.new(0,6); np.Parent = nickBox
-
-    local trackBtn = mkButton({
-        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-88,0,36),
-        BackgroundColor3 = Color3.fromRGB(50,120,220),
-        Text = "Track", TextColor3 = Color3.white, TextSize = 11,
-        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
+    local nickBox = cn("TextBox", {
+        Position = UDim2.fromOffset(10, 36), Size = UDim2.fromOffset(166, 22),
+        Text = "", PlaceholderText = "ник игрока...",
+        TextSize = 11, ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
     }, panel)
-    mkCorner(6, trackBtn)
+    cc(nickBox, 7)
+    rg(nickBox, "BackgroundColor3", "ctrl"); rg(nickBox, "BackgroundTransparency", "ctrlT")
+    rg(nickBox, "TextColor3", "text"); rg(nickBox, "PlaceholderColor3", "sub"); tf(nickBox)
+    cn("UIPadding", { PaddingLeft = UDim.new(0, 8) }, nickBox)
+    local nickBoxStroke = cn("UIStroke", { Thickness = 1 }, nickBox)
+    rg(nickBoxStroke, "Color", "ctrlStroke"); rg(nickBoxStroke, "Transparency", "ctrlStrokeT")
+    track(nickBox.Focused:Connect(function() ctx.tw(nickBoxStroke, { Color = OV.col("purple"), Transparency = 0.15 }, 0.15) end))
+    track(nickBox.FocusLost:Connect(function() ctx.tw(nickBoxStroke, { Color = OV.col("ctrlStroke"), Transparency = OV.col("ctrlStrokeT") or 0 }, 0.2) end))
 
-    local clearBtn = mkButton({
-        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-44,0,36),
-        BackgroundColor3 = Color3.fromRGB(140,40,40),
-        Text = "Clear", TextColor3 = Color3.white, TextSize = 11,
-        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
+    local trackBtn = cn("TextButton", {
+        Position = UDim2.fromOffset(182, 36), Size = UDim2.fromOffset(36, 22),
+        ZIndex = 2, AutoButtonColor = false,
     }, panel)
-    mkCorner(6, clearBtn)
+    cc(trackBtn, 7); rg(trackBtn, "BackgroundColor3", "accent"); trackBtn.BackgroundTransparency = 0.12
+    local tbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="Track", TextSize=10, ZIndex=3 }, trackBtn)
+    tf(tbl, Enum.FontWeight.SemiBold); rg(tbl, "TextColor3", "accentInk")
+    track(trackBtn.MouseEnter:Connect(function() ctx.tw(trackBtn, { BackgroundTransparency = 0 }, 0.12) end))
+    track(trackBtn.MouseLeave:Connect(function() ctx.tw(trackBtn, { BackgroundTransparency = 0.12 }, 0.12) end))
 
-    local statusLbl = mkLabel({
-        Size = UDim2.new(1,-16,0,18), Position = UDim2.new(0,8,0,68),
-        BackgroundTransparency = 1, Text = "Target: none",
-        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
-        Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
+    local clearBtn = cn("TextButton", {
+        Position = UDim2.fromOffset(224, 36), Size = UDim2.fromOffset(28, 22),
+        ZIndex = 2, AutoButtonColor = false,
     }, panel)
+    cc(clearBtn, 7); rg(clearBtn, "BackgroundColor3", "ctrl"); clearBtn.BackgroundTransparency = 0
+    local cbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="✕", TextSize=12, ZIndex=3 }, clearBtn)
+    tf(cbl); rg(cbl, "TextColor3", "sub")
+    track(clearBtn.MouseEnter:Connect(function() ctx.tw(clearBtn, { BackgroundTransparency = 0.5 }, 0.1) end))
+    track(clearBtn.MouseLeave:Connect(function() ctx.tw(clearBtn, { BackgroundTransparency = 0 }, 0.1) end))
+
+    local statusLbl = OV.lbl(panel, 10, "sub", nil, {
+        Position = UDim2.fromOffset(10, 68),
+        Text = "Target: none",
+        Size = UDim2.new(1, -20, 0, 18),
+        AutomaticSize = Enum.AutomaticSize.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
 
     local avTarget = nil
 
     local function refreshStatus()
         if avTarget then
             statusLbl.Text = "Target: " .. avTarget
-            statusLbl.TextColor3 = Color3.fromRGB(220,80,80)
+            statusLbl.TextColor3 = OV.col("purple")
         else
             statusLbl.Text = "Target: none"
-            statusLbl.TextColor3 = Color3.fromRGB(115,115,150)
+            statusLbl.TextColor3 = OV.col("sub")
         end
     end
 
-    trackBtn.MouseButton1Click:Connect(function()
+    track(trackBtn.MouseButton1Click:Connect(function()
         local nick = nickBox.Text:match("^%s*(.-)%s*$")
         if nick == "" then return end
         local found = findPlayerByName(nick)
         if found then
             avTarget = found.Name; refreshStatus()
         else
-            statusLbl.Text = "РЅРµ РЅР°Р№РґРµРЅ: " .. nick
-            statusLbl.TextColor3 = Color3.fromRGB(180,180,50)
+            statusLbl.Text = "не найден: " .. nick
+            statusLbl.TextColor3 = OV.col("warn") or Color3.fromRGB(255,205,110)
         end
-    end)
+    end))
 
-    clearBtn.MouseButton1Click:Connect(function()
+    track(clearBtn.MouseButton1Click:Connect(function()
         avTarget = nil; refreshStatus()
-    end)
+    end))
 
     track(RunService.Heartbeat:Connect(function()
         if __ZHD_DEAD[1] then return end
@@ -1060,64 +1035,82 @@ local function features(ctx)
         end
     end))
 
-    -- ── Kill List panel (EXORA_OV) ────────────────────────────────────────────
+    -- ── Kill List panel — EXORA-styled glass panel inside EXORA_OV ───────────
 
-    local function kl_f(props, par) local f=Instance.new("Frame");     for k,v in pairs(props) do f[k]=v end; f.Parent=par; return f end
-    local function kl_l(props, par) local l=Instance.new("TextLabel"); for k,v in pairs(props) do l[k]=v end; l.Parent=par; return l end
-    local function kl_b(props, par) local b=Instance.new("TextButton");for k,v in pairs(props) do b[k]=v end; b.Parent=par; return b end
-    local function kl_r(r, par)     local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r); c.Parent=par end
-    local function kl_s(col, t, par)local s=Instance.new("UIStroke"); s.Color=col; s.Thickness=t; s.Parent=par end
+    local klPanel = OV.glass("Frame", {
+        Size = UDim2.fromOffset(240, 300),
+        AnchorPoint = Vector2.new(0, 0),
+        Active = true, ClipsDescendants = true, Visible = false,
+    }, OV.gui, 10)
 
-    local klPanel = kl_f({ Size=UDim2.new(0,240,0,300), AnchorPoint=Vector2.new(0,0),
-        BackgroundColor3=Color3.fromRGB(13,13,17), BorderSizePixel=0, Active=true, Visible=false }, OV.gui)
-    kl_r(10, klPanel); kl_s(Color3.fromRGB(50,50,65), 1, klPanel)
-
-    local klBar = kl_f({ Size=UDim2.new(1,0,0,28), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klPanel)
-    kl_r(10, klBar)
-    kl_f({ Size=UDim2.new(1,0,0,10), Position=UDim2.new(0,0,1,-10), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klBar)
-    kl_l({ Size=UDim2.new(1,-10,1,0), Position=UDim2.new(0,10,0,0), BackgroundTransparency=1, Text="KILL LIST",
-        TextColor3=Color3.fromRGB(220,80,80), TextSize=11, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left }, klBar)
-
-    -- drag via EXORA_OV (saves position in config, dockable to menu)
+    local klBar = cn("Frame", { Size = UDim2.new(1,0,0,30), BackgroundTransparency = 1 }, klPanel)
+    OV.lbl(klBar, 10, "purple", Enum.FontWeight.Bold, {
+        Text = "KILL LIST",
+        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -38, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
     local klGrip = OV.gripBtn(klPanel)
-    klGrip.Position = UDim2.new(1, -26, 0, 3)
+    klGrip.Position = UDim2.new(1, -26, 0, 4)
     local klDragW = OV.drag(klPanel, klBar, "Kill List", klGrip, {
         zones = {"right", "left", "bottom_right", "bottom_left"}
     })
 
-    local klInput = Instance.new("TextBox")
-    klInput.Size=UDim2.new(1,-58,0,24); klInput.Position=UDim2.new(0,8,0,36)
-    klInput.BackgroundColor3=Color3.fromRGB(21,21,29); klInput.Text=""
-    klInput.PlaceholderText="ник игрока..."; klInput.PlaceholderColor3=Color3.fromRGB(80,80,100)
-    klInput.TextColor3=Color3.fromRGB(210,210,232); klInput.TextSize=12; klInput.Font=Enum.Font.Gotham
-    klInput.BorderSizePixel=0; klInput.ClearTextOnFocus=false; klInput.Parent=klPanel
-    kl_r(6, klInput); kl_s(Color3.fromRGB(40,40,55), 1, klInput)
-    local klPad=Instance.new("UIPadding"); klPad.PaddingLeft=UDim.new(0,6); klPad.Parent=klInput
+    local klInput = cn("TextBox", {
+        Position = UDim2.fromOffset(10, 36), Size = UDim2.fromOffset(170, 22),
+        Text = "", PlaceholderText = "ник игрока...",
+        TextSize = 11, ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
+    }, klPanel)
+    cc(klInput, 7)
+    rg(klInput, "BackgroundColor3", "ctrl"); rg(klInput, "BackgroundTransparency", "ctrlT")
+    rg(klInput, "TextColor3", "text"); rg(klInput, "PlaceholderColor3", "sub"); tf(klInput)
+    cn("UIPadding", { PaddingLeft = UDim.new(0, 8) }, klInput)
+    local klInputStroke = cn("UIStroke", { Thickness = 1 }, klInput)
+    rg(klInputStroke, "Color", "ctrlStroke"); rg(klInputStroke, "Transparency", "ctrlStrokeT")
+    track(klInput.Focused:Connect(function() ctx.tw(klInputStroke, { Color = OV.col("purple"), Transparency = 0.15 }, 0.15) end))
+    track(klInput.FocusLost:Connect(function() ctx.tw(klInputStroke, { Color = OV.col("ctrlStroke"), Transparency = OV.col("ctrlStrokeT") or 0 }, 0.2) end))
 
-    local klAdd = kl_b({ Size=UDim2.new(0,44,0,24), Position=UDim2.new(1,-52,0,36),
-        BackgroundColor3=Color3.fromRGB(50,120,220), Text="+", TextColor3=Color3.white,
-        TextSize=16, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, klPanel)
-    kl_r(6, klAdd)
+    local klAdd = cn("TextButton", {
+        Position = UDim2.fromOffset(188, 36), Size = UDim2.fromOffset(42, 22),
+        ZIndex = 2, AutoButtonColor = false,
+    }, klPanel)
+    cc(klAdd, 7); rg(klAdd, "BackgroundColor3", "accent"); klAdd.BackgroundTransparency = 0.12
+    local klAddLbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="+", TextSize=16, ZIndex=3 }, klAdd)
+    tf(klAddLbl, Enum.FontWeight.SemiBold); rg(klAddLbl, "TextColor3", "accentInk")
+    track(klAdd.MouseEnter:Connect(function() ctx.tw(klAdd, { BackgroundTransparency = 0 }, 0.1) end))
+    track(klAdd.MouseLeave:Connect(function() ctx.tw(klAdd, { BackgroundTransparency = 0.12 }, 0.1) end))
 
-    kl_f({ Size=UDim2.new(1,-16,0,1), Position=UDim2.new(0,8,0,68),
-        BackgroundColor3=Color3.fromRGB(40,40,55), BorderSizePixel=0 }, klPanel)
+    do local d = cn("Frame", { Position=UDim2.fromOffset(8,66), Size=UDim2.new(1,-16,0,1) }, klPanel)
+       rg(d, "BackgroundColor3", "divider"); rg(d, "BackgroundTransparency", "dividerT") end
 
-    local klScroll = Instance.new("ScrollingFrame")
-    klScroll.Size=UDim2.new(1,-12,1,-108); klScroll.Position=UDim2.new(0,6,0,74)
-    klScroll.BackgroundTransparency=1; klScroll.BorderSizePixel=0
-    klScroll.ScrollBarThickness=4; klScroll.ScrollBarImageColor3=Color3.fromRGB(80,80,100)
-    klScroll.CanvasSize=UDim2.new(0,0,0,0); klScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
-    klScroll.Parent=klPanel
-    local klLayout=Instance.new("UIListLayout"); klLayout.SortOrder=Enum.SortOrder.LayoutOrder
-    klLayout.Padding=UDim.new(0,4); klLayout.Parent=klScroll
+    local klScroll = cn("ScrollingFrame", {
+        Position = UDim2.fromOffset(6, 72),
+        Size = UDim2.new(1, -12, 1, -104),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 3, ZIndex = 2,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, klPanel)
+    rg(klScroll, "ScrollBarImageColor3", "sub")
+    cn("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, klScroll)
 
-    local klCount = kl_l({ Size=UDim2.new(1,-80,0,22), Position=UDim2.new(0,8,1,-28),
-        BackgroundTransparency=1, Text="0 в списке", TextColor3=Color3.fromRGB(115,115,150),
-        TextSize=10, Font=Enum.Font.Gotham, TextXAlignment=Enum.TextXAlignment.Left }, klPanel)
-    local klClear = kl_b({ Size=UDim2.new(0,66,0,22), Position=UDim2.new(1,-74,1,-27),
-        BackgroundColor3=Color3.fromRGB(120,30,30), Text="Clear All", TextColor3=Color3.white,
-        TextSize=10, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, klPanel)
-    kl_r(6, klClear)
+    local klCount = OV.lbl(klPanel, 10, "sub", nil, {
+        Position = UDim2.new(0, 10, 1, -26),
+        Text = "0 в списке",
+        Size = UDim2.new(1, -80, 0, 18),
+        AutomaticSize = Enum.AutomaticSize.None,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    local klClear = cn("TextButton", {
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -6),
+        Size = UDim2.fromOffset(66, 20), ZIndex = 2, AutoButtonColor = false,
+    }, klPanel)
+    cc(klClear, 6); rg(klClear, "BackgroundColor3", "ctrl"); klClear.BackgroundTransparency = 0
+    local klClearLbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="Clear All", TextSize=10, ZIndex=3 }, klClear)
+    tf(klClearLbl); rg(klClearLbl, "TextColor3", "sub")
+    track(klClear.MouseEnter:Connect(function() ctx.tw(klClear, { BackgroundTransparency = 0.5 }, 0.1) end))
+    track(klClear.MouseLeave:Connect(function() ctx.tw(klClear, { BackgroundTransparency = 0 }, 0.1) end))
 
     local function klRefresh()
         for _, c in ipairs(klScroll:GetChildren()) do
@@ -1126,17 +1119,20 @@ local function features(ctx)
         local n = 0
         for pName in pairs(tbKillList) do
             n += 1
-            local row = kl_f({ Size=UDim2.new(1,0,0,26), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klScroll)
-            kl_r(6, row)
-            kl_l({ Size=UDim2.new(1,-34,1,0), Position=UDim2.new(0,8,0,0), BackgroundTransparency=1,
-                Text=pName, TextColor3=Color3.fromRGB(220,80,80), TextSize=11,
-                Font=Enum.Font.Gotham, TextXAlignment=Enum.TextXAlignment.Left }, row)
-            local xBtn = kl_b({ Size=UDim2.new(0,24,0,20), Position=UDim2.new(1,-28,0,3),
-                BackgroundColor3=Color3.fromRGB(100,25,25), Text="X", TextColor3=Color3.white,
-                TextSize=10, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, row)
-            kl_r(4, xBtn)
+            local row = cn("Frame", { Size=UDim2.new(1,-4,0,26), LayoutOrder=n, ZIndex=3 }, klScroll)
+            cc(row, 7); rg(row, "BackgroundColor3", "row"); rg(row, "BackgroundTransparency", "rowT")
+            local nm = cn("TextLabel", { BackgroundTransparency=1, Position=UDim2.fromOffset(8,0),
+                Size=UDim2.new(1,-36,1,0), TextSize=10, ZIndex=4,
+                TextXAlignment=Enum.TextXAlignment.Left, TextTruncate=Enum.TextTruncate.AtEnd }, row)
+            tf(nm); nm.Text = pName; rg(nm, "TextColor3", "purple")
+            local xBtn = cn("TextButton", {
+                AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-4,0.5,0),
+                Size=UDim2.fromOffset(24,20), ZIndex=4, AutoButtonColor=false, Text="×", TextSize=14,
+            }, row)
+            cc(xBtn, 5); rg(xBtn, "BackgroundColor3", "ctrl"); xBtn.BackgroundTransparency = 0
+            rg(xBtn, "TextColor3", "sub")
             local captured = pName
-            xBtn.MouseButton1Click:Connect(function() tbKillList[captured]=nil; klRefresh() end)
+            track(xBtn.MouseButton1Click:Connect(function() tbKillList[captured]=nil; klRefresh() end))
         end
         klCount.Text = n .. " в списке"
     end
@@ -1152,11 +1148,11 @@ local function features(ctx)
         tbKillList[name] = true; klRefresh()
     end
 
-    klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end)
-    klClear.MouseButton1Click:Connect(function()
+    track(klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end))
+    track(klClear.MouseButton1Click:Connect(function()
         for k in pairs(tbKillList) do tbKillList[k] = nil end
         klRefresh()
-    end)
+    end))
 
     -- auto-add killer: ZHD doesn't fire CharacterAdded on death,
     -- HP just drops to ~0 then restores to full. Detect death via HP<3,
