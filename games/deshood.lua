@@ -1,8 +1,12 @@
 local ENV = (getgenv and getgenv()) or _G
+if ENV.EXORA and ENV.EXORA.Unload then pcall(ENV.EXORA.Unload) end
+if ENV.__DES_DEAD then ENV.__DES_DEAD[1] = true end
+local __DES_DEAD = {false}
+ENV.__DES_DEAD = __DES_DEAD
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
-local T, S, K, D = EXORA.T, EXORA.S, EXORA.K, EXORA.D
+local T, S, K, D, B = EXORA.T, EXORA.S, EXORA.K, EXORA.D, EXORA.B
 
 -- ---------------------------------------------------------------- menu rows
 
@@ -33,7 +37,36 @@ local PAGES = {
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
+            { t = "input", l = "Watch Target", ph = "player name..." },
         }, right = {} },
+        { name = "Triggerbot", id = "TB", left = {
+            T("Triggerbot Enabled", false),
+            T("Hotkey Enable",       false),
+            T("KO Check",            true),
+            T("Melee Check",         true),
+            T("ForceField Check",    true),
+            T("Wall Check",          false),
+            T("Tool Check",          false),
+            T("Magnetic FOV",        false),
+            T("Kill Tracking",       false),
+            T("Priority Only",       false),
+            { t = "players", l = "Kill Targets", h = 200 },
+            B("Clear Kill Targets", "Clear", function()
+                local exora = (getgenv and getgenv() or _G).EXORA
+                if exora and exora.STATUS then
+                    for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+                        if exora.STATUS.get(p) == "enemy" then exora.STATUS.set(p, "neutral") end
+                    end
+                end
+            end),
+        }, right = {
+            K("Triggerbot Key", "Z"),
+            S("Delay (ms)",      100, 0, 1000, "ms"),
+            S("Max Distance",    500, 50, 1000, " st"),
+            D("Allowed Weapon", "Any", { "Any", "Revolver", "Double Barrel", "Tactical" }),
+            D("Trigger Mode", "Toggle", { "Toggle", "Hold" }),
+            S("Magnetic Radius", 100, 50, 500, " px"),
+        }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
             T("KO Check",     true),
@@ -75,6 +108,7 @@ local PAGES = {
 
 local function features(ctx)
     local Values, track = ctx.Values, ctx.track
+    local STATUS = ctx.STATUS or (ENV.EXORA and ENV.EXORA.STATUS)
 
     local Players          = game:GetService("Players")
     local RunService       = game:GetService("RunService")
@@ -775,170 +809,6 @@ local function features(ctx)
         return p
     end
 
-    local function findPlayerByName(name)
-        local low = name:lower()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name:lower() == low or p.DisplayName:lower() == low then return p end
-        end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name:lower():find(low, 1, true) or p.DisplayName:lower():find(low, 1, true) then return p end
-        end
-        return nil
-    end
-
-    -- floating input panel
-    local avGui
-    pcall(function()
-        avGui = Instance.new("ScreenGui")
-        avGui.Name           = "AimViewerGui"
-        avGui.ResetOnSpawn   = false
-        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        avGui.Parent         = typeof(gethui) == "function" and gethui() or game:GetService("CoreGui")
-    end)
-    if not avGui or not avGui.Parent then
-        avGui = Instance.new("ScreenGui")
-        avGui.Name           = "AimViewerGui"
-        avGui.ResetOnSpawn   = false
-        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        avGui.Parent         = lp:WaitForChild("PlayerGui")
-    end
-
-    local function mkFrame(props, parent)
-        local f = Instance.new("Frame")
-        for k,v in pairs(props) do f[k] = v end
-        f.Parent = parent; return f
-    end
-    local function mkLabel(props, parent)
-        local l = Instance.new("TextLabel")
-        for k,v in pairs(props) do l[k] = v end
-        l.Parent = parent; return l
-    end
-    local function mkButton(props, parent)
-        local b = Instance.new("TextButton")
-        for k,v in pairs(props) do b[k] = v end
-        b.Parent = parent; return b
-    end
-    local function mkCorner(r, parent)
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r); c.Parent = parent
-    end
-    local function mkStroke(col, t, parent)
-        local s = Instance.new("UIStroke"); s.Color = col; s.Thickness = t; s.Parent = parent
-    end
-
-    local panel = mkFrame({
-        Size = UDim2.new(0, 260, 0, 100),
-        Position = UDim2.new(0, 40, 0, 220),
-        BackgroundColor3 = Color3.fromRGB(13, 13, 17),
-        BorderSizePixel = 0, Active = true,
-    }, avGui)
-    mkCorner(10, panel)
-    mkStroke(Color3.fromRGB(50, 50, 65), 1, panel)
-
-    local titleBar = mkFrame({
-        Size = UDim2.new(1, 0, 0, 28),
-        BackgroundColor3 = Color3.fromRGB(21, 21, 29),
-        BorderSizePixel = 0,
-    }, panel)
-    mkCorner(10, titleBar)
-    mkFrame({ Size = UDim2.new(1,0,0,10), Position = UDim2.new(0,0,1,-10),
-        BackgroundColor3 = Color3.fromRGB(21,21,29), BorderSizePixel=0 }, titleBar)
-    mkLabel({
-        Size = UDim2.new(1,-10,1,0), Position = UDim2.new(0,10,0,0),
-        BackgroundTransparency = 1, Text = "AIMVIEWER",
-        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
-        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
-    }, titleBar)
-
-    -- drag
-    do
-        local drag, dstart, dpos = false, nil, nil
-        titleBar.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                drag = true; dstart = inp.Position; dpos = panel.Position
-            end
-        end)
-        titleBar.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
-        end)
-        UserInputService.InputChanged:Connect(function(inp)
-            if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
-                local d = inp.Position - dstart
-                panel.Position = UDim2.new(dpos.X.Scale, dpos.X.Offset+d.X, dpos.Y.Scale, dpos.Y.Offset+d.Y)
-            end
-        end)
-    end
-
-    local nickBox = Instance.new("TextBox")
-    nickBox.Size = UDim2.new(1, -100, 0, 24)
-    nickBox.Position = UDim2.new(0, 8, 0, 36)
-    nickBox.BackgroundColor3 = Color3.fromRGB(21,21,29)
-    nickBox.Text = ""
-    nickBox.PlaceholderText = "РЅРёРє РёРіСЂРѕРєР°..."
-    nickBox.PlaceholderColor3 = Color3.fromRGB(80,80,100)
-    nickBox.TextColor3 = Color3.fromRGB(210,210,232)
-    nickBox.TextSize = 12
-    nickBox.Font = Enum.Font.Gotham
-    nickBox.BorderSizePixel = 0
-    nickBox.ClearTextOnFocus = false
-    nickBox.Parent = panel
-    mkCorner(6, nickBox)
-    mkStroke(Color3.fromRGB(40,40,55), 1, nickBox)
-    local np = Instance.new("UIPadding"); np.PaddingLeft = UDim.new(0,6); np.Parent = nickBox
-
-    local trackBtn = mkButton({
-        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-88,0,36),
-        BackgroundColor3 = Color3.fromRGB(50,120,220),
-        Text = "Track", TextColor3 = Color3.white, TextSize = 11,
-        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
-    }, panel)
-    mkCorner(6, trackBtn)
-
-    local clearBtn = mkButton({
-        Size = UDim2.new(0,40,0,24), Position = UDim2.new(1,-44,0,36),
-        BackgroundColor3 = Color3.fromRGB(140,40,40),
-        Text = "Clear", TextColor3 = Color3.white, TextSize = 11,
-        Font = Enum.Font.GothamBold, BorderSizePixel = 0,
-    }, panel)
-    mkCorner(6, clearBtn)
-
-    local statusLbl = mkLabel({
-        Size = UDim2.new(1,-16,0,18), Position = UDim2.new(0,8,0,68),
-        BackgroundTransparency = 1, Text = "Target: none",
-        TextColor3 = Color3.fromRGB(115,115,150), TextSize = 11,
-        Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
-    }, panel)
-
-    local avTarget = nil
-
-    local function refreshStatus()
-        if avTarget then
-            statusLbl.Text = "Target: " .. avTarget
-            statusLbl.TextColor3 = Color3.fromRGB(220,80,80)
-        else
-            statusLbl.Text = "Target: none"
-            statusLbl.TextColor3 = Color3.fromRGB(115,115,150)
-        end
-    end
-
-    trackBtn.MouseButton1Click:Connect(function()
-        local nick = nickBox.Text:match("^%s*(.-)%s*$")
-        if nick == "" then return end
-        local found = findPlayerByName(nick)
-        if found then
-            avTarget = found.Name; refreshStatus()
-        else
-            statusLbl.Text = "РЅРµ РЅР°Р№РґРµРЅ: " .. nick
-            statusLbl.TextColor3 = Color3.fromRGB(180,180,50)
-        end
-    end)
-
-    clearBtn.MouseButton1Click:Connect(function()
-        avTarget = nil; refreshStatus()
-    end)
-
-    track(RunService.Heartbeat:Connect(function()
-        panel.Visible = avEnabled()
-    end))
 
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
@@ -967,15 +837,25 @@ local function features(ctx)
             end
         end
 
-        if avTarget then
-            local tp = findPlayerByName(avTarget)
-            if tp and tp.Character then
-                local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
-                if hum2 and hum2.Health > 0 then
-                    local handle2 = getHandle(tp.Character)
-                    local aim2    = getAimPos(tp.Character, false)
-                    if handle2 and aim2 then
-                        targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+        do
+            local avName = (Values[AV .. "Watch Target"] or ""):match("^%s*(.-)%s*$")
+            if avName ~= "" then
+                local low = avName:lower()
+                for _, tp in ipairs(Players:GetPlayers()) do
+                    if tp == lp then continue end
+                    if tp.Name:lower() == low or tp.DisplayName:lower() == low
+                    or tp.Name:lower():find(low, 1, true) then
+                        if tp.Character then
+                            local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
+                            if hum2 and hum2.Health > 0 then
+                                local handle2 = getHandle(tp.Character)
+                                local aim2    = getAimPos(tp.Character, false)
+                                if handle2 and aim2 then
+                                    targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+                                end
+                            end
+                        end
+                        break
                     end
                 end
             end
@@ -985,7 +865,188 @@ local function features(ctx)
     track({ Disconnect = function()
         if selfTracer   then pcall(function() selfTracer:Destroy()   end) end
         if targetTracer then pcall(function() targetTracer:Destroy() end) end
-        pcall(function() avGui:Destroy() end)
+    end })
+
+    -- ── Triggerbot ────────────────────────────────────────────────────────────
+    local TB = "Aim/TB/"
+    local function tbEnabled()       return Values[TB .. "Triggerbot Enabled"] end
+    local function tbHotkeyEn()      return Values[TB .. "Hotkey Enable"] end
+    local function tbDelay()         return (Values[TB .. "Delay (ms)"] or 100) / 1000 end
+    local function tbKoCheck()       return Values[TB .. "KO Check"] ~= false end
+    local function tbMeleeCheck()    return Values[TB .. "Melee Check"] ~= false end
+    local function tbFFCheck()       return Values[TB .. "ForceField Check"] ~= false end
+    local function tbWallChk()       return Values[TB .. "Wall Check"] end
+    local function tbMaxDist()       return Values[TB .. "Max Distance"] or 500 end
+    local function tbMode()          return Values[TB .. "Trigger Mode"] or "Toggle" end
+    local function tbToolChk()       return Values[TB .. "Tool Check"] end
+    local function tbAllowedWpn()    return Values[TB .. "Allowed Weapon"] or "Any" end
+    local function tbMagnetic()      return Values[TB .. "Magnetic FOV"] end
+    local function tbMagRadius()     return Values[TB .. "Magnetic Radius"] or 100 end
+    local function tbKillTrack()     return Values[TB .. "Kill Tracking"] end
+    local function tbPriorityOnly()  return Values[TB .. "Priority Only"] end
+
+    local tbLastFire = 0
+    local tbKeyHeld  = false
+
+    local tbFovCircle
+    pcall(function()
+        tbFovCircle               = Drawing.new("Circle")
+        tbFovCircle.Visible       = false
+        tbFovCircle.Thickness     = 2
+        tbFovCircle.NumSides      = 48
+        tbFovCircle.Color         = Color3.fromRGB(255, 255, 255)
+        tbFovCircle.Filled        = false
+        tbFovCircle.Transparency  = 0.35
+    end)
+
+    track(RunService.RenderStepped:Connect(function()
+        if __DES_DEAD[1] then return end
+        if not tbFovCircle then return end
+        if tbEnabled() and tbMagnetic() then
+            tbFovCircle.Position = UserInputService:GetMouseLocation()
+            tbFovCircle.Radius   = tbMagRadius()
+            tbFovCircle.Visible  = true
+        else
+            tbFovCircle.Visible = false
+        end
+    end))
+
+    local function tbGetTarget()
+        local t = mouse2.Target
+        if not t then return nil end
+        local char = t:FindFirstAncestorOfClass("Model")
+        if not char then return nil end
+        local p = Players:GetPlayerFromCharacter(char)
+        if not p or p == lp then return nil end
+        if tbPriorityOnly() then
+            if not STATUS or STATUS.get(p) ~= "enemy" then return nil end
+        end
+        if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
+        if not isAlive(char) then return nil end
+        if tbKoCheck() and isKOd(p) then return nil end
+        local lc = lp.Character
+        if lc then
+            local myRoot = lc:FindFirstChild("HumanoidRootPart")
+            local tRoot  = char:FindFirstChild("HumanoidRootPart")
+            if myRoot and tRoot and (myRoot.Position - tRoot.Position).Magnitude > tbMaxDist() then return nil end
+        end
+        if tbWallChk() and wallBlocked(char) then return nil end
+        if tbMeleeCheck() and not lpHasGun() then return nil end
+        if tbMagnetic() then
+            local cam = workspace.CurrentCamera
+            local mousePos = UserInputService:GetMouseLocation()
+            local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+            if part then
+                local sc, on = cam:WorldToViewportPoint(part.Position)
+                if not on or sc.Z <= 0 then return nil end
+                local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
+                if d > tbMagRadius() then return nil end
+            end
+        end
+        local wpn = tbAllowedWpn()
+        if tbToolChk() and wpn ~= "Any" then
+            local lc2 = lp.Character
+            local tool = lc2 and lc2:FindFirstChildWhichIsA("Tool")
+            local n = tool and tool.Name:lower() or ""
+            local ok = (wpn == "Revolver"     and n:find("revolver",1,true)) or
+                       (wpn == "Double Barrel" and (n:find("double",1,true) or n:find("barrel",1,true))) or
+                       (wpn == "Tactical"      and (n:find("tactical",1,true) or n:find("tact",1,true)))
+            if not ok then return nil end
+        end
+        return p
+    end
+
+    local function tbGetTool()
+        local char = lp.Character
+        if not char then return nil end
+        local tool = char:FindFirstChildWhichIsA("Tool")
+        if not tool then return nil end
+        if tbMeleeCheck() then
+            local n = tool.Name:lower()
+            for _, kw in ipairs(MELEE_FOOD) do
+                if n:find(kw, 1, true) then return nil end
+            end
+        end
+        return tool
+    end
+
+    track(RunService.Heartbeat:Connect(function()
+        if __DES_DEAD[1] then return end
+        if not tbEnabled() then return end
+        if tbMode() == "Hold" and not tbKeyHeld then return end
+        local now = tick()
+        local delay = tbDelay()
+        if now - tbLastFire < delay then return end
+        if not tbGetTarget() then return end
+        local tool = tbGetTool()
+        if not tool then return end
+        tbLastFire = now
+        task.delay(delay, function()
+            if tbEnabled() and tbGetTarget() then tool:Activate() end
+        end)
+    end))
+
+    track(UserInputService.InputBegan:Connect(function(inp, gpe)
+        if __DES_DEAD[1] then return end
+        if gpe then return end
+        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if tbkCode and inp.KeyCode == tbkCode then
+            tbKeyHeld = true
+            if tbMode() == "Toggle" and tbHotkeyEn() then
+                Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
+            end
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(inp)
+        if __DES_DEAD[1] then return end
+        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if tbkCode and inp.KeyCode == tbkCode then tbKeyHeld = false end
+    end))
+
+    -- kill tracking
+    local tbLastHp     = 100
+    local tbDead       = false
+    local tbKillerSnap = nil
+
+    track(RunService.Heartbeat:Connect(function()
+        if __DES_DEAD[1] then return end
+        if not tbKillTrack() then return end
+        local char = lp.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local hp = hum.Health
+
+        if not tbDead and hp < 3 and tbLastHp > 10 then
+            tbDead = true
+            local myRoot = char:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                local best, bd = nil, math.huge
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p == lp then continue end
+                    local pc = p.Character
+                    local pr = pc and pc:FindFirstChild("HumanoidRootPart")
+                    if not pr then continue end
+                    local d = (myRoot.Position - pr.Position).Magnitude
+                    if d < bd then best = p; bd = d end
+                end
+                if best then tbKillerSnap = best end
+            end
+        end
+
+        if tbDead and hp > 50 then
+            tbDead = false
+            if tbKillerSnap then
+                if STATUS then STATUS.set(tbKillerSnap, "enemy") end
+                tbKillerSnap = nil
+            end
+        end
+
+        tbLastHp = hp
+    end))
+
+    track({ Disconnect = function()
+        if tbFovCircle then pcall(function() tbFovCircle:Remove() end) end
     end })
 end
 
