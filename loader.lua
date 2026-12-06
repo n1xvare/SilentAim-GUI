@@ -1,4 +1,4 @@
-﻿--==============================================================================
+--==============================================================================
 -- EXORA loader. Run:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/loader.lua"))()
 --
