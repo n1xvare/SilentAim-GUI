@@ -1192,42 +1192,72 @@ local function features(ctx)
         klRefresh()
     end)
 
-    -- auto-add killer: track nearest enemy on damage, add on respawn
-    local tbProbableKiller = nil
-    local tbLastHp         = 100
+    -- auto-add killer: HP/armor increase on kill reward detection
+    local tbLastHp      = 100
+    local tbPreSnap     = {} -- {[name] = {hp, armor}} snapshot before death
+    local tbSnapTaken   = false
+
+    local function tbGetArmor(char)
+        if not char then return 0 end
+        -- check common ZHD armor storage patterns
+        local be = char:FindFirstChild("BodyEffects")
+        if be then
+            local arm = be:FindFirstChild("Armor") or be:FindFirstChild("Shield")
+            if arm and arm:IsA("NumberValue") then return arm.Value end
+        end
+        local df = char:FindFirstChild("DataFolder") or char:FindFirstChild("Stats")
+        if df then
+            local arm = df:FindFirstChild("Armor") or df:FindFirstChild("Shield")
+            if arm and arm:IsA("NumberValue") then return arm.Value end
+        end
+        return 0
+    end
 
     track(RunService.Heartbeat:Connect(function()
         if not tbKillTrack() then return end
         local char = lp.Character
         if not char then return end
-        local hum  = char:FindFirstChildOfClass("Humanoid")
+        local hum = char:FindFirstChildOfClass("Humanoid")
         if not hum then tbLastHp = 100; return end
         local hp = hum.Health
+        -- snapshot all enemies when our HP drops (we're being killed)
         if hp < tbLastHp and hp > 0 then
-            local myRoot = char:FindFirstChild("HumanoidRootPart")
-            if myRoot then
-                local best, bd = nil, math.huge
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p == lp then continue end
-                    local pc = p.Character
-                    local pr = pc and pc:FindFirstChild("HumanoidRootPart")
-                    if not pr then continue end
-                    local d = (myRoot.Position - pr.Position).Magnitude
-                    if d < bd then best=p; bd=d end
+            tbPreSnap = {}; tbSnapTaken = true
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p == lp then continue end
+                local pc = p.Character
+                local ph = pc and pc:FindFirstChildOfClass("Humanoid")
+                if ph then
+                    tbPreSnap[p.Name] = { hp = ph.Health, armor = tbGetArmor(pc) }
                 end
-                if best and bd < 300 then tbProbableKiller = best end
             end
         end
         tbLastHp = hp
     end))
 
     track(lp.CharacterAdded:Connect(function()
-        if tbKillTrack() and tbProbableKiller then
-            tbKillList[tbProbableKiller.Name] = true
-            klRefresh()
+        if tbKillTrack() and tbSnapTaken then
+            task.wait(0.8) -- wait for kill reward to apply
+            local killer = nil
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p == lp then continue end
+                local pc = p.Character
+                local ph = pc and pc:FindFirstChildOfClass("Humanoid")
+                local snap = tbPreSnap[p.Name]
+                if ph and snap then
+                    local hpGain    = ph.Health - snap.hp
+                    local armorGain = tbGetArmor(pc) - snap.armor
+                    if hpGain > 5 or armorGain > 5 then
+                        killer = p; break
+                    end
+                end
+            end
+            if killer then
+                tbKillList[killer.Name] = true
+                klRefresh()
+            end
         end
-        tbProbableKiller = nil
-        tbLastHp = 100
+        tbPreSnap = {}; tbSnapTaken = false; tbLastHp = 100
     end))
 
     track(RunService.Heartbeat:Connect(function() klPanel.Visible = tbShowList() end))
