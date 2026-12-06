@@ -117,7 +117,7 @@ local PAGES = {
 
 local function features(ctx)
     local Values, track = ctx.Values, ctx.track
-    local STATUS = ctx.STATUS
+    local STATUS = ctx.STATUS or (ENV.EXORA and ENV.EXORA.STATUS)
 
     local Players          = game:GetService("Players")
     local RunService       = game:GetService("RunService")
