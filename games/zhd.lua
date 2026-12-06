@@ -488,7 +488,7 @@ local function features(ctx)
 
     -- ── ESP (juju style) ──────────────────────────────────────────────────────
 
-    local EV = "Visuals/ESP/"
+    local EV = "Vis/ESP/"
     local function espBox()      return Values[EV.."Box ESP"] end
     local function espName()     return Values[EV.."Name"] end
     local function espHealth()   return Values[EV.."Health Bar"] end
@@ -529,9 +529,9 @@ local function features(ctx)
             box         = newDraw("Square", {Filled=false, Color=W,   Thickness=1, ZIndex=2, Visible=false}),
             fill        = newDraw("Square", {Filled=true,  Color=BK,  ZIndex=1, Visible=false}),
             -- name: Size 11, UI font, centered, outline
-            name = newDraw("Text", {Size=11, Font=Drawing.Fonts.UI, Color=W, Outline=true, OutlineColor=BK, Center=true, Visible=false}),
+            name = newDraw("Text", {Size=11, Font=2, Color=W, Outline=true, Center=true, Visible=false}),
             -- tool/dist: Size 9, Mono font
-            dist = newDraw("Text", {Size=9, Font=Drawing.Fonts.Monospace, Color=Color3.fromRGB(200,200,200), Outline=true, OutlineColor=BK, Center=true, Visible=false}),
+            dist = newDraw("Text", {Size=9, Font=3, Color=Color3.fromRGB(200,200,200), Outline=true, Center=true, Visible=false}),
             -- health bar: 1px wide bar + 3px wide black outline (juju style)
             hb_outline = newDraw("Square", {Filled=true, Color=BK, ZIndex=1, Visible=false}),
             hb         = newDraw("Square", {Filled=true, Color=Color3.fromRGB(0,255,0), ZIndex=2, Visible=false}),
