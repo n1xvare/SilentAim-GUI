@@ -15,7 +15,7 @@ local PAGES = {
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
         }, right = {
-            D("SA Method", "Манипуляция ShootGun", { "Подставка MousePos", "Манипуляция ShootGun" }),
+            D("SA Method", "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun", { "РџРѕРґСЃС‚Р°РІРєР° MousePos", "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" }),
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
@@ -28,6 +28,21 @@ local PAGES = {
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
+        }, right = {} },
+    }},
+    { name = "Options", id = "Opts", icon = "settings", tabs = {
+        { name = "Loader", id = "Loader", left = {
+            T("Auto Rejoin", true, function(v)
+                local _ENV = (getgenv and getgenv()) or _G
+                if v then
+                    pcall(delfile, "EXORA/auto_rejoin_off")
+                    _ENV.EXORA_NO_QUEUE = nil
+                else
+                    if not (isfolder and isfolder("EXORA")) then pcall(makefolder, "EXORA") end
+                    pcall(writefile, "EXORA/auto_rejoin_off", "1")
+                    _ENV.EXORA_NO_QUEUE = true
+                end
+            end),
         }, right = {} },
     }},
 }
@@ -54,9 +69,9 @@ local function features(ctx)
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
     local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
-    local function saMethod()   return Values[P .. "SA Method"] or "Манипуляция ShootGun" end
+    local function saMethod()   return Values[P .. "SA Method"] or "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" end
 
-    -- ── scatter: 200-point body sampling ──────────────────────────────
+    -- в”Ђв”Ђ scatter: 200-point body sampling в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local SAMPLE_PARTS = {
         "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
@@ -108,7 +123,7 @@ local function features(ctx)
         return bestPos, bestPart
     end
 
-    -- ── targeting state ────────────────────────────────────────────────
+    -- в”Ђв”Ђ targeting state в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local target_pos  = Vector3.zero
     local target_part = nil
@@ -140,7 +155,7 @@ local function features(ctx)
         return best
     end
 
-    -- ── FOV circle (follows mouse) ─────────────────────────────────────
+    -- в”Ђв”Ђ FOV circle (follows mouse) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local circle
     pcall(function()
@@ -193,7 +208,7 @@ local function features(ctx)
         if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
     end))
 
-    -- ── beam redirect (cluster mode only) ─────────────────────────────
+    -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
@@ -219,7 +234,7 @@ local function features(ctx)
         task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
     end))
 
-    -- ── mouse remote + gun hook ────────────────────────────────────────
+    -- в”Ђв”Ђ mouse remote + gun hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local mouse_remote = nil
     local mouse_arg    = nil
@@ -228,7 +243,7 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
-            if enabled() and targeting and mouse_remote and saMethod() == "Подставка MousePos" then
+            if enabled() and targeting and mouse_remote and saMethod() == "РџРѕРґСЃС‚Р°РІРєР° MousePos" then
                 mouse_remote:FireServer(mouse_arg, target_pos)
             end
         end)
@@ -246,7 +261,7 @@ local function features(ctx)
     local c0 = lp.Character; if c0 then hookChar(c0) end
     track(lp.CharacterAdded:Connect(hookChar))
 
-    -- ── __namecall hook ────────────────────────────────────────────────
+    -- в”Ђв”Ђ __namecall hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local mt      = getrawmetatable(game)
     local old_nc  = mt.__namecall
@@ -261,7 +276,7 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            if enabled() and targeting and saMethod() == "Манипуляция ShootGun" then
+            if enabled() and targeting and saMethod() == "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
@@ -282,7 +297,7 @@ local function features(ctx)
                             end
                         end
                     end
-                    -- rapid fire: fire N extra shots (table variant — shotgun)
+                    -- rapid fire: fire N extra shots (table variant вЂ” shotgun)
                     if rapidfire() then
                         for i = 1, extraShots() do
                             old_nc(self, table.unpack(args, 1, args.n))
@@ -322,7 +337,7 @@ local function features(ctx)
         if circle then pcall(function() circle:Remove() end) end
     end })
 
-    -- ── toggle keybind ─────────────────────────────────────────────────
+    -- в”Ђв”Ђ toggle keybind в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local kCache = {}
     local function keyOf(n)
@@ -509,7 +524,7 @@ local function features(ctx)
     nickBox.Position = UDim2.new(0, 8, 0, 36)
     nickBox.BackgroundColor3 = Color3.fromRGB(21,21,29)
     nickBox.Text = ""
-    nickBox.PlaceholderText = "ник игрока..."
+    nickBox.PlaceholderText = "РЅРёРє РёРіСЂРѕРєР°..."
     nickBox.PlaceholderColor3 = Color3.fromRGB(80,80,100)
     nickBox.TextColor3 = Color3.fromRGB(210,210,232)
     nickBox.TextSize = 12
@@ -563,7 +578,7 @@ local function features(ctx)
         if found then
             avTarget = found.Name; refreshStatus()
         else
-            statusLbl.Text = "не найден: " .. nick
+            statusLbl.Text = "РЅРµ РЅР°Р№РґРµРЅ: " .. nick
             statusLbl.TextColor3 = Color3.fromRGB(180,180,50)
         end
     end)

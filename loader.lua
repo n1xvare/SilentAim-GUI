@@ -98,6 +98,9 @@ if not game_ then
     return notify("this game is not supported (PlaceId " .. game.PlaceId .. ")")
 end
 
+-- Respect the auto-rejoin toggle the user may have set from the GUI last session.
+if isfile and isfile("EXORA/auto_rejoin_off") then ENV.EXORA_NO_QUEUE = true end
+
 -- A server hop, a rejoin or any other teleport starts a new session: the menu would be gone. So the executor is asked to run this
 -- loader again as soon as the next place has loaded (once per server: the job id tells servers apart).
 do
