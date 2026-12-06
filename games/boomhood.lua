@@ -1791,7 +1791,15 @@ end)()
             c1={\"Line\",{Thickness=3,ZIndex=2}},c2={\"Line\",{Thickness=3,ZIndex=2}},c3={\"Line\",{Thickness=3,ZIndex=2}},c4={\"Line\",{Thickness=3,ZIndex=2}},
             c5={\"Line\",{Thickness=3,ZIndex=2}},c6={\"Line\",{Thickness=3,ZIndex=2}},c7={\"Line\",{Thickness=3,ZIndex=2}},c8={\"Line\",{Thickness=3,ZIndex=2}},
             c9={\"Line\",{Thickness=1,ZIndex=3}},c10={\"Line\",{Thickness=1,ZIndex=3}},c11={\"Line\",{Thickness=1,ZIndex=3}},c12={\"Line\",{Thickness=1,ZIndex=3}},
-            c13={\"Line\",{Thickness=1,ZIndex=3}},c14={\"Line\",{Thickness=1,ZIndex=3}},c15={\"Line\",{Thickness=1,ZIndex=3}},c16={\"Line\",{Thickness=1,ZIndex=3}},
+            c13={\"Line\",{Thickness=1,ZIndex=3}},c14={\"Line\",{Thickness=1,ZIndex=3}},c15={"Line",{Thickness=1,ZIndex=3}},c16={"Line",{Thickness=1,ZIndex=3}},
+            tracer={"Line",{Thickness=1,ZIndex=1}},tracerOut={"Line",{Thickness=3,ZIndex=0}},
+            headDot={"Circle",{Filled=true,NumSides=16,Radius=4,ZIndex=4}},headDotOut={"Circle",{Filled=true,NumSides=16,Radius=6,ZIndex=3}},
+            sk1={"Line",{Thickness=1,ZIndex=2}},sk2={"Line",{Thickness=1,ZIndex=2}},sk3={"Line",{Thickness=1,ZIndex=2}},
+            sk4={"Line",{Thickness=1,ZIndex=2}},sk5={"Line",{Thickness=1,ZIndex=2}},sk6={"Line",{Thickness=1,ZIndex=2}},
+            sk7={"Line",{Thickness=1,ZIndex=2}},sk8={"Line",{Thickness=1,ZIndex=2}},sk9={"Line",{Thickness=1,ZIndex=2}},
+            sk1o={"Line",{Thickness=3,ZIndex=1}},sk2o={"Line",{Thickness=3,ZIndex=1}},sk3o={"Line",{Thickness=3,ZIndex=1}},
+            sk4o={"Line",{Thickness=3,ZIndex=1}},sk5o={"Line",{Thickness=3,ZIndex=1}},sk6o={"Line",{Thickness=3,ZIndex=1}},
+            sk7o={"Line",{Thickness=3,ZIndex=1}},sk8o={"Line",{Thickness=3,ZIndex=1}},sk9o={"Line",{Thickness=3,ZIndex=1}},
         }
         local function dr(o, key)
             local w = o.d[key]
@@ -1985,6 +1993,10 @@ end)()
             cfg.imgOp = (v("Image Opacity") or 15) / 100
             cfg.max = v("Max Distance") or 0
             cfg.n3 = v("3D Players Limit") or 12
+            cfg.tracer = v("Tracer"); cfg.tracerOrigin = v("Tracer Origin") or "Bottom"
+            cfg.headDot = v("Head Dot"); cfg.skeleton = v("Skeleton"); cfg.skelOut = v("Skeleton Outline")
+            cfg.boxOpacity = 1 - (v("Box Opacity") or 85) / 100
+            cfg.nameOpacity = 1 - (v("Name Opacity") or 100) / 100
             cBoxOut, cHpOut, cArOut = colorFrom(v("Box Outline Color"), COLORS.Dark), colorFrom(v("Health Outline Color"), COLORS.Dark), colorFrom(v("Armor Outline Color"), COLORS.Dark)
             cHpG, cArG = colorFrom(v("Health Gradient Color"), COLORS.Ice), colorFrom(v("Armor Gradient Color"), COLORS.Ice)
             for st, t in pairs(SC) do for _, n in ipairs(NAMES) do t[n] = colorFrom(Values[KEYS[COLKEY[st][n]]]) end end
@@ -2212,6 +2224,60 @@ end)()
                                     ic.Position = UDim2.fromOffset(pos.X + (xs - 24) / 2, pos.Y + ys2 + ((cfg.toolT and 11) or 0))
                                     if not o.iconVis then o.iconVis = true; ic.Visible = true end
                                 elseif o.iconVis then o.iconVis = false; o.icon.Visible = false end
+
+                                -- Tracer
+                                if cfg.tracer then
+                                    local vp = workspace.CurrentCamera.ViewportSize
+                                    local org = cfg.tracerOrigin
+                                    local ty = org == "Top" and 0 or (org == "Center" and vp.Y/2 or vp.Y)
+                                    local from = Vector2.new(vp.X/2, ty)
+                                    local to   = Vector2.new(pos.X + xs/2, pos.Y + ys)
+                                    local to2  = Vector2.new(pos.X + xs/2, pos.Y)
+                                    local tgt  = (org == "Top") and to2 or to
+                                    local tr = dr(o,"tracer"); local tro = dr(o,"tracerOut")
+                                    if tr then S(tr,"From",from); S(tr,"To",tgt); S(tr,"Color",c["Tracer"]); S(tr,"Thickness",1); S(tr,"Visible",true) end
+                                    if tro then S(tro,"From",from); S(tro,"To",tgt); S(tro,"Color",Color3.fromRGB(0,0,0)); S(tro,"Thickness",3); S(tro,"Visible",true) end
+                                else off(o,"tracer"); off(o,"tracerOut") end
+
+                                -- Head dot
+                                if cfg.headDot then
+                                    local hp = ch:FindFirstChild("Head") or up
+                                    if hp then
+                                        local hsp, hon = cam:WorldToViewportPoint(hp.Position)
+                                        if hon and hsp.Z > 0 then
+                                            local hdv = Vector2.new(hsp.X, hsp.Y)
+                                            local hd = dr(o,"headDot"); local hdo = dr(o,"headDotOut")
+                                            if hd  then S(hd, "Position",hdv); S(hd, "Color",c["Head Dot"]); S(hd, "Radius",4); S(hd, "Visible",true) end
+                                            if hdo then S(hdo,"Position",hdv); S(hdo,"Color",Color3.fromRGB(0,0,0)); S(hdo,"Radius",6); S(hdo,"Visible",true) end
+                                        else off(o,"headDot"); off(o,"headDotOut") end
+                                    end
+                                else off(o,"headDot"); off(o,"headDotOut") end
+
+                                -- Skeleton
+                                if cfg.skeleton then
+                                    local function skelPt(partName)
+                                        local pt = ch:FindFirstChild(partName)
+                                        if pt then local sv,son=cam:WorldToViewportPoint(pt.Position); if son and sv.Z>0 then return Vector2.new(sv.X,sv.Y) end end
+                                    end
+                                    local head=skelPt("Head"); local neck=skelPt("UpperTorso") or skelPt("Torso")
+                                    local chest=skelPt("UpperTorso") or skelPt("Torso"); local hips=skelPt("LowerTorso") or skelPt("Torso")
+                                    local rSh=skelPt("RightUpperArm") or skelPt("Right Arm"); local lSh=skelPt("LeftUpperArm") or skelPt("Left Arm")
+                                    local rEl=skelPt("RightLowerArm"); local lEl=skelPt("LeftLowerArm")
+                                    local rHnd=skelPt("RightHand"); local lHnd=skelPt("LeftHand")
+                                    local rKn=skelPt("RightUpperLeg") or skelPt("Right Leg"); local lKn=skelPt("LeftUpperLeg") or skelPt("Left Leg")
+                                    local rFt=skelPt("RightFoot") or skelPt("Right Leg"); local lFt=skelPt("LeftFoot") or skelPt("Left Leg")
+                                    local BK=Color3.fromRGB(0,0,0)
+                                    local function skelLine(key, a, b)
+                                        if not a or not b then off(o,key); if cfg.skelOut then off(o,key.."o") end; return end
+                                        local w=dr(o,key); if w then S(w,"From",a); S(w,"To",b); S(w,"Color",c.Skeleton); S(w,"Visible",true) end
+                                        if cfg.skelOut then local wo=dr(o,key.."o"); if wo then S(wo,"From",a); S(wo,"To",b); S(wo,"Color",BK); S(wo,"Visible",true) end end
+                                    end
+                                    skelLine("sk1",head,neck); skelLine("sk2",neck,chest); skelLine("sk3",chest,hips)
+                                    skelLine("sk4",chest,rSh); skelLine("sk5",rSh,rEl); skelLine("sk6",rEl,rHnd)
+                                    skelLine("sk7",chest,lSh); skelLine("sk8",lSh,lEl); skelLine("sk9",lEl,lHnd)
+                                else
+                                    for i=1,9 do off(o,"sk"..i); off(o,"sk"..i.."o") end
+                                end
                             end
                         end
                     end
