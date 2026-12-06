@@ -29,8 +29,15 @@ local PAGES = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
         }, right = {} },
+        { name = "Checks", id = "CHK", left = {
+            T("Wall Check",   false),
+            T("KO Check",     true),
+            T("Gun Check",    false),
+            T("Friend Check", false),
+            T("Crew Check",   false),
+        }, right = {} },
     }},
-    { name = "Options", id = "Opts", icon = "settings", tabs = {
+    { name = "Settings", tabs = {
         { name = "Loader", id = "Loader", left = {
             T("Auto Rejoin", true, function(v)
                 local genv = (getgenv and getgenv()) or _G
@@ -70,6 +77,16 @@ local function features(ctx)
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
     local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
     local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
+
+    -- migrate stale SA Method value from old config (old Cyrillic strings)
+    do local m = Values[P .. "SA Method"]; if m ~= "MousePos" and m ~= "ShootGun" then Values[P .. "SA Method"] = "ShootGun" end end
+
+    local CHK = "Aim/CHK/"
+    local function wallchk()   return Values[CHK .. "Wall Check"] end
+    local function kochk()     return Values[CHK .. "KO Check"] end
+    local function gunchk()    return Values[CHK .. "Gun Check"] end
+    local function friendchk() return Values[CHK .. "Friend Check"] end
+    local function crewchk()   return Values[CHK .. "Crew Check"] end
 
     -- в”Ђв”Ђ scatter: 200-point body sampling в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -135,6 +152,48 @@ local function features(ctx)
         return h and h.Health > 0
     end
 
+    local function wallBlocked(char)
+        local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+        if not part then return true end
+        local origin = workspace.CurrentCamera.CFrame.Position
+        local direction = part.Position - origin
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local lc = lp.Character
+        params.FilterDescendantsInstances = lc and {lc, char} or {char}
+        return workspace:Raycast(origin, direction, params) ~= nil
+    end
+
+    local function isKOd(char)
+        for _, name in ipairs({"KO","Dead","IsKO","Ragdoll"}) do
+            local v = char:FindFirstChild(name)
+            if v and v:IsA("BoolValue") and v.Value then return true end
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        return hum ~= nil and hum:GetState() == Enum.HumanoidStateType.Physics
+    end
+
+    local function hasGun(char) return char:FindFirstChildWhichIsA("Tool") ~= nil end
+
+    local function isFriend(player)
+        local ok, r = pcall(function() return lp:IsFriendsWith(player.UserId) end)
+        return ok and r == true
+    end
+
+    local function getCrewOf(p)
+        for _, path in ipairs({{"Crew"},{"Data","Crew"},{"PlayerData","Crew"},{"leaderstats","Crew"}}) do
+            local cur = p
+            for _, n in ipairs(path) do cur = cur and cur:FindFirstChild(n) end
+            if cur and typeof(cur.Value) == "string" and cur.Value ~= "" then return cur.Value end
+        end
+        return nil
+    end
+
+    local function sameCrew(player)
+        local mc = getCrewOf(lp)
+        return mc ~= nil and mc == getCrewOf(player)
+    end
+
     -- FOV check against mouse position
     local function getTarget()
         local cam      = workspace.CurrentCamera
@@ -145,6 +204,10 @@ local function features(ctx)
             if teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
             local char = p.Character
             if not isAlive(char) then continue end
+            if kochk()     and isKOd(char)      then continue end
+            if gunchk()    and not hasGun(char)  then continue end
+            if friendchk() and isFriend(p)       then continue end
+            if crewchk()   and sameCrew(p)       then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
             if not part then continue end
             local sc, on = cam:WorldToViewportPoint(part.Position)
@@ -152,6 +215,7 @@ local function features(ctx)
             local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
             if d < fov() and d < bd then best = p; bd = d end
         end
+        if best and wallchk() and best.Character and wallBlocked(best.Character) then best = nil end
         return best
     end
 
