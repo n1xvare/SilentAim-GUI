@@ -33,14 +33,14 @@ local PAGES = {
     { name = "Options", id = "Opts", icon = "settings", tabs = {
         { name = "Loader", id = "Loader", left = {
             T("Auto Rejoin", true, function(v)
-                local _ENV = (getgenv and getgenv()) or _G
+                local genv = (getgenv and getgenv()) or _G
                 if v then
                     pcall(delfile, "EXORA/auto_rejoin_off")
-                    _ENV.EXORA_NO_QUEUE = nil
+                    genv.EXORA_NO_QUEUE = nil
                 else
                     if not (isfolder and isfolder("EXORA")) then pcall(makefolder, "EXORA") end
                     pcall(writefile, "EXORA/auto_rejoin_off", "1")
-                    _ENV.EXORA_NO_QUEUE = true
+                    genv.EXORA_NO_QUEUE = true
                 end
             end),
         }, right = {} },
@@ -69,7 +69,7 @@ local function features(ctx)
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
     local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
-    local function saMethod()   return Values[P .. "SA Method"] or "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" end
+    local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
 
     -- в”Ђв”Ђ scatter: 200-point body sampling в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -243,7 +243,7 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
-            if enabled() and targeting and mouse_remote and saMethod() == "РџРѕРґСЃС‚Р°РІРєР° MousePos" then
+            if enabled() and targeting and mouse_remote and saMethod() == "MousePos" then
                 mouse_remote:FireServer(mouse_arg, target_pos)
             end
         end)
@@ -276,7 +276,7 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            if enabled() and targeting and saMethod() == "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" then
+            if enabled() and targeting and saMethod() == "ShootGun" then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
