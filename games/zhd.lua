@@ -14,11 +14,14 @@ local PAGES = {
             T("Scatter (200 pts)",  true),
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
+            T("Show FOV",           true),
         }, right = {
             D("SA Method", "ShootGun", { "MousePos", "ShootGun" }),
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
+            S("FOV Thickness", 1, 1, 3, ""),
+            D("FOV Color", "Red", { "Red", "White", "Blue", "Green", "Gray" }),
         }},
         { name = "Damage", id = "DMG", left = {
             T("Rapid Fire", false),
@@ -36,6 +39,18 @@ local PAGES = {
             T("Friend Check", false),
             T("Crew Check",   false),
         }, right = {} },
+    }},
+    { name = "Visuals", id = "Vis", icon = "eye", tabs = {
+        { name = "ESP", id = "ESP", left = {
+            T("Box ESP",    true),
+            T("Name",       true),
+            T("Health Bar", true),
+            T("Distance",   false),
+            T("Tracers",    false),
+        }, right = {
+            D("Box Style", "Corner", { "Corner", "Full" }),
+            T("Enemy Only", true),
+        }},
     }},
     { name = "Settings", tabs = {
         { name = "Loader", id = "Loader", left = {
@@ -194,8 +209,22 @@ local function features(ctx)
         return mc ~= nil and mc == getCrewOf(player)
     end
 
+    local MELEE_FOOD = {"knife","bat","fist","food","burger","pizza","coffee","hotdog","sandwich","donut","brick"}
+    local function lpHasGun()
+        local char = lp.Character
+        if not char then return false end
+        local tool = char:FindFirstChildWhichIsA("Tool")
+        if not tool then return false end
+        local n = tool.Name:lower()
+        for _, kw in ipairs(MELEE_FOOD) do
+            if n:find(kw, 1, true) then return false end
+        end
+        return true
+    end
+
     -- FOV check against mouse position
     local function getTarget()
+        if gunchk() and not lpHasGun() then return nil end
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
         local best, bd = nil, math.huge
@@ -204,10 +233,9 @@ local function features(ctx)
             if teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
             local char = p.Character
             if not isAlive(char) then continue end
-            if kochk()     and isKOd(char)      then continue end
-            if gunchk()    and not hasGun(char)  then continue end
-            if friendchk() and isFriend(p)       then continue end
-            if crewchk()   and sameCrew(p)       then continue end
+            if kochk()     and isKOd(char)   then continue end
+            if friendchk() and isFriend(p)   then continue end
+            if crewchk()   and sameCrew(p)   then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
             if not part then continue end
             local sc, on = cam:WorldToViewportPoint(part.Position)
@@ -221,27 +249,53 @@ local function features(ctx)
 
     -- в”Ђв”Ђ FOV circle (follows mouse) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
-    local circle
+    local FOV_COLORS = {
+        Red   = Color3.fromRGB(255, 70, 70),
+        White = Color3.fromRGB(240, 240, 240),
+        Blue  = Color3.fromRGB(80, 160, 255),
+        Green = Color3.fromRGB(80, 220, 80),
+        Gray  = Color3.fromRGB(130, 130, 130),
+    }
+    local function fovColor()    return FOV_COLORS[Values[P.."FOV Color"]] or FOV_COLORS.Red end
+    local function fovThick()    return Values[P.."FOV Thickness"] or 1 end
+    local function showFov()     return Values[P.."Show FOV"] ~= false end
+
+    local circle, circleFill
     pcall(function()
+        circleFill           = Drawing.new("Circle")
+        circleFill.Visible   = false
+        circleFill.Thickness = 1
+        circleFill.NumSides  = 64
+        circleFill.Color     = Color3.fromRGB(0, 0, 0)
+        circleFill.Filled    = true
+        circleFill.Transparency = 0.88
+
         circle           = Drawing.new("Circle")
         circle.Visible   = false
         circle.Thickness = 1.5
         circle.NumSides  = 64
-        circle.Color     = Color3.fromRGB(120, 120, 120)
+        circle.Color     = Color3.fromRGB(130, 130, 130)
         circle.Filled    = false
     end)
 
     track(RunService.RenderStepped:Connect(function()
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
+        local showCircle = enabled() and showFov()
         if circle then
-            circle.Position = mousePos
-            circle.Radius   = fov()
-            circle.Visible  = enabled() and true or false
+            circle.Position  = mousePos
+            circle.Radius    = fov()
+            circle.Thickness = fovThick()
+            circle.Visible   = showCircle
+        end
+        if circleFill then
+            circleFill.Position = mousePos
+            circleFill.Radius   = fov()
+            circleFill.Visible  = showCircle
         end
         if not enabled() then
             targeting = false; target_char = nil
-            if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
+            if circle then circle.Color = fovColor() end
             return
         end
         local t = getTarget()
@@ -253,7 +307,7 @@ local function features(ctx)
                 local pos, part = getClosestPoint(char, sp)
                 if pos then
                     target_pos = pos; target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
                     return
                 end
             else
@@ -263,13 +317,13 @@ local function features(ctx)
                     local vel = root and root.AssemblyLinearVelocity or Vector3.zero
                     target_pos = part.Position + vel * prediction()
                     target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
                     return
                 end
             end
         end
         targeting = false; target_char = nil
-        if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
+        if circle then circle.Color = fovColor() end
     end))
 
     -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -396,9 +450,203 @@ local function features(ctx)
     end)
     setreadonly(mt, true)
 
+
+    -- ── ESP ──────────────────────────────────────────────────────────────────
+
+    local EV = "Visuals/ESP/"
+    local function espBox()      return Values[EV.."Box ESP"] end
+    local function espName()     return Values[EV.."Name"] end
+    local function espHealth()   return Values[EV.."Health Bar"] end
+    local function espDist()     return Values[EV.."Distance"] end
+    local function espTracers()  return Values[EV.."Tracers"] end
+    local function espBoxStyle() return Values[EV.."Box Style"] or "Corner" end
+    local function espEnemOnly() return Values[EV.."Enemy Only"] ~= false end
+
+    local espObjs = {}
+
+    local function newLine(col, t)
+        local l = Drawing.new("Line"); l.Visible = false
+        l.Color = col or Color3.fromRGB(255,70,70); l.Thickness = t or 1; return l
+    end
+    local function newText(sz)
+        local t = Drawing.new("Text"); t.Visible = false
+        t.Size = sz or 11; t.Color = Color3.fromRGB(255,255,255)
+        t.Font = Drawing.Fonts.UI; t.Outline = true
+        t.OutlineColor = Color3.fromRGB(0,0,0); t.Center = true
+        return t
+    end
+    local function newSquare(col, filled, trans)
+        local s = Drawing.new("Square"); s.Visible = false
+        s.Color = col or Color3.fromRGB(0,0,0); s.Filled = filled or false
+        s.Transparency = trans or 1; return s
+    end
+
+    local function makeESPObj()
+        local obj = { corners = {} }
+        for i = 1, 16 do  -- 8 black outline + 8 colored
+            obj.corners[i] = newLine()
+        end
+        obj.boxOut  = newSquare(Color3.fromRGB(0,0,0), false)
+        obj.box     = newSquare(Color3.fromRGB(255,70,70), false)
+        obj.boxFill = newSquare(Color3.fromRGB(0,0,0), true, 0.4)
+        obj.name    = newText(11)
+        obj.dist    = newText(10)
+        obj.hbBg    = newSquare(Color3.fromRGB(0,0,0), true, 0.5)
+        obj.hb      = newSquare(Color3.fromRGB(80,220,80), true)
+        obj.tracer  = newLine(Color3.fromRGB(255,70,70))
+        return obj
+    end
+
+    local function hideESPObj(obj)
+        for _, l in ipairs(obj.corners) do l.Visible = false end
+        obj.boxOut.Visible = false; obj.box.Visible = false; obj.boxFill.Visible = false
+        obj.name.Visible = false; obj.dist.Visible = false
+        obj.hbBg.Visible = false; obj.hb.Visible = false; obj.tracer.Visible = false
+    end
+    local function removeESPObj(obj)
+        local function rm(d) if d then pcall(function() d:Remove() end) end end
+        for _, l in ipairs(obj.corners) do rm(l) end
+        rm(obj.boxOut); rm(obj.box); rm(obj.boxFill)
+        rm(obj.name); rm(obj.dist); rm(obj.hbBg); rm(obj.hb); rm(obj.tracer)
+    end
+
+    local function getESPColor(p)
+        if lp.Team and p.Team and lp.Team == p.Team then
+            return Color3.fromRGB(80, 160, 255)
+        end
+        return Color3.fromRGB(255, 70, 70)
+    end
+
+    local function get2DBounds(char)
+        local cam  = workspace.CurrentCamera
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local head = char:FindFirstChild("Head")
+        if not root then return nil end
+        local topSc, onT = cam:WorldToViewportPoint((head or root).Position + Vector3.new(0, 0.7, 0))
+        local botSc      = cam:WorldToViewportPoint(root.Position + Vector3.new(0, -3.0, 0))
+        if not onT or topSc.Z < 0 then return nil end
+        local h = math.abs(botSc.Y - topSc.Y)
+        if h < 5 then return nil end
+        local w  = h * 0.55
+        local cx = (topSc.X + botSc.X) * 0.5
+        return { x = cx - w*0.5, y = topSc.Y, w = w, h = h, cx = cx }
+    end
+
+    local function updateESPObj(obj, p)
+        local char  = p.Character
+        local hum   = char and char:FindFirstChildOfClass("Humanoid")
+        local root  = char and char:FindFirstChild("HumanoidRootPart")
+        local bounds = char and get2DBounds(char)
+        if not bounds then hideESPObj(obj); return end
+
+        local hp    = hum and hum.Health or 0
+        local maxHp = hum and hum.MaxHealth or 100
+        local hpF   = maxHp > 0 and math.clamp(hp / maxHp, 0, 1) or 0
+        local col   = getESPColor(p)
+        local cam   = workspace.CurrentCamera
+        local d3    = root and math.floor((cam.CFrame.Position - root.Position).Magnitude) or 0
+
+        local x, y, w, h = bounds.x, bounds.y, bounds.w, bounds.h
+
+        -- Box
+        if espBox() then
+            if espBoxStyle() == "Corner" then
+                obj.box.Visible = false; obj.boxOut.Visible = false; obj.boxFill.Visible = false
+                local cw, ch = w * 0.26, h * 0.22
+                local function sc(i, ax, ay, bx, by, thick, color)
+                    local l = obj.corners[i]
+                    l.From = Vector2.new(ax, ay); l.To = Vector2.new(bx, by)
+                    l.Thickness = thick; l.Color = color; l.Visible = true
+                end
+                -- Black outline (thicker lines drawn first)
+                sc(1,  x,   y,   x+cw, y,     3, Color3.fromRGB(0,0,0))
+                sc(2,  x,   y,   x,   y+ch,   3, Color3.fromRGB(0,0,0))
+                sc(3,  x+w, y,   x+w-cw, y,   3, Color3.fromRGB(0,0,0))
+                sc(4,  x+w, y,   x+w, y+ch,   3, Color3.fromRGB(0,0,0))
+                sc(5,  x,   y+h, x+cw, y+h,   3, Color3.fromRGB(0,0,0))
+                sc(6,  x,   y+h, x,   y+h-ch, 3, Color3.fromRGB(0,0,0))
+                sc(7,  x+w, y+h, x+w-cw, y+h, 3, Color3.fromRGB(0,0,0))
+                sc(8,  x+w, y+h, x+w, y+h-ch, 3, Color3.fromRGB(0,0,0))
+                -- Colored lines on top
+                sc(9,  x,   y,   x+cw, y,     1.5, col)
+                sc(10, x,   y,   x,   y+ch,   1.5, col)
+                sc(11, x+w, y,   x+w-cw, y,   1.5, col)
+                sc(12, x+w, y,   x+w, y+ch,   1.5, col)
+                sc(13, x,   y+h, x+cw, y+h,   1.5, col)
+                sc(14, x,   y+h, x,   y+h-ch, 1.5, col)
+                sc(15, x+w, y+h, x+w-cw, y+h, 1.5, col)
+                sc(16, x+w, y+h, x+w, y+h-ch, 1.5, col)
+            else
+                for _, l in ipairs(obj.corners) do l.Visible = false end
+                obj.boxOut.Position = Vector2.new(x-1, y-1); obj.boxOut.Size = Vector2.new(w+2, h+2)
+                obj.boxOut.Thickness = 3; obj.boxOut.Visible = true
+                obj.box.Position = Vector2.new(x, y); obj.box.Size = Vector2.new(w, h)
+                obj.box.Color = col; obj.box.Thickness = 1.5; obj.box.Visible = true
+                obj.boxFill.Position = Vector2.new(x, y); obj.boxFill.Size = Vector2.new(w, h)
+                obj.boxFill.Color = col; obj.boxFill.Transparency = 0.1; obj.boxFill.Visible = true
+            end
+        else
+            for _, l in ipairs(obj.corners) do l.Visible = false end
+            obj.box.Visible = false; obj.boxOut.Visible = false; obj.boxFill.Visible = false
+        end
+
+        -- Name
+        if espName() then
+            obj.name.Text = p.Name; obj.name.Color = col
+            obj.name.Position = Vector2.new(x + w*0.5, y - 15); obj.name.Visible = true
+        else obj.name.Visible = false end
+
+        -- Distance
+        if espDist() then
+            obj.dist.Text = d3 .. "m"; obj.dist.Color = Color3.fromRGB(200,200,200)
+            obj.dist.Position = Vector2.new(x + w*0.5, y + h + 2); obj.dist.Visible = true
+        else obj.dist.Visible = false end
+
+        -- Health bar (left side)
+        if espHealth() then
+            local bx, bw = x - 6, 3
+            obj.hbBg.Position = Vector2.new(bx - 1, y - 1); obj.hbBg.Size = Vector2.new(bw + 2, h + 2)
+            obj.hbBg.Visible  = true
+            local fillH = h * hpF
+            obj.hb.Color    = Color3.fromRGB(math.floor(255*(1-hpF)), math.floor(220*hpF), 0)
+            obj.hb.Position = Vector2.new(bx, y + h - fillH); obj.hb.Size = Vector2.new(bw, fillH)
+            obj.hb.Visible  = true
+        else obj.hbBg.Visible = false; obj.hb.Visible = false end
+
+        -- Tracer
+        if espTracers() then
+            local vp = workspace.CurrentCamera.ViewportSize
+            obj.tracer.From = Vector2.new(vp.X * 0.5, vp.Y)
+            if root then
+                local rs = workspace.CurrentCamera:WorldToViewportPoint(root.Position)
+                obj.tracer.To = Vector2.new(rs.X, rs.Y)
+            end
+            obj.tracer.Color = col; obj.tracer.Transparency = 0.4; obj.tracer.Visible = true
+        else obj.tracer.Visible = false end
+    end
+
+    track(RunService.Heartbeat:Connect(function()
+        local anyESP = espBox() or espName() or espHealth() or espDist() or espTracers()
+        for name, obj in pairs(espObjs) do
+            if not Players:FindFirstChild(name) then removeESPObj(obj); espObjs[name] = nil end
+        end
+        if not anyESP then
+            for _, obj in pairs(espObjs) do hideESPObj(obj) end; return
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p == lp then continue end
+            if not espObjs[p.Name] then espObjs[p.Name] = makeESPObj() end
+            if espEnemOnly() and lp.Team ~= nil and p.Team == lp.Team then
+                hideESPObj(espObjs[p.Name]); continue
+            end
+            updateESPObj(espObjs[p.Name], p)
+        end
+    end))
     track({ Disconnect = function()
         setreadonly(mt, false); mt.__namecall = old_nc; mt.__index = old_idx; setreadonly(mt, true)
         if circle then pcall(function() circle:Remove() end) end
+        if circleFill then pcall(function() circleFill:Remove() end) end
+        for _, obj in pairs(espObjs) do removeESPObj(obj) end; espObjs = {}
     end })
 
     -- в”Ђв”Ђ toggle keybind в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
