@@ -1249,12 +1249,8 @@ local function features(ctx)
         local p = Players:GetPlayerFromCharacter(char)
         if not p or p == lp then return nil end
         if tbPriorityOnly() then
-            if next(tbKillList) ~= nil and not tbKillList[p.Name] then return nil end
-        else
-            -- DEBUG: log when PO is off so we can confirm toggle state
-            if next(tbKillList) ~= nil then
-                warn("[PO-DBG] PO=", tostring(tbPriorityOnly()), "list has", tostring(next(tbKillList)), "target=", p.Name, "inList=", tostring(tbKillList[p.Name]))
-            end
+            if next(tbKillList) == nil then return nil end
+            if not tbKillList[p.Name] then return nil end
         end
         if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
         local hum = char:FindFirstChildOfClass("Humanoid")
