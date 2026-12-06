@@ -302,6 +302,11 @@ local function features(ctx)
 
                 if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                    if rapidfire() then
+                        for i = 1, extraShots() do
+                            old_nc(self, table.unpack(args, 1, args.n))
+                        end
+                    end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
             end
