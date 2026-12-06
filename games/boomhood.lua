@@ -1787,6 +1787,11 @@ end)()
             arOut = { "Square", { Filled = true, Thickness = 3, ZIndex = 2 } }, arFill = { "Square", { Filled = true, Thickness = 1, ZIndex = 3 } },
             img = { "Square", { Filled = true, Thickness = 1, ZIndex = 1 } }, glow = { "Square", { Filled = false, Thickness = 5, ZIndex = 1 } },
             hpTxt = { "Text", { Outline = true } }, tool = { "Text", { Center = true, Outline = true } },
+            dist = { "Text", { Center = true, Outline = true } },
+            c1={\"Line\",{Thickness=3,ZIndex=2}},c2={\"Line\",{Thickness=3,ZIndex=2}},c3={\"Line\",{Thickness=3,ZIndex=2}},c4={\"Line\",{Thickness=3,ZIndex=2}},
+            c5={\"Line\",{Thickness=3,ZIndex=2}},c6={\"Line\",{Thickness=3,ZIndex=2}},c7={\"Line\",{Thickness=3,ZIndex=2}},c8={\"Line\",{Thickness=3,ZIndex=2}},
+            c9={\"Line\",{Thickness=1,ZIndex=3}},c10={\"Line\",{Thickness=1,ZIndex=3}},c11={\"Line\",{Thickness=1,ZIndex=3}},c12={\"Line\",{Thickness=1,ZIndex=3}},
+            c13={\"Line\",{Thickness=1,ZIndex=3}},c14={\"Line\",{Thickness=1,ZIndex=3}},c15={\"Line\",{Thickness=1,ZIndex=3}},c16={\"Line\",{Thickness=1,ZIndex=3}},
         }
         local function dr(o, key)
             local w = o.d[key]
@@ -2071,12 +2076,32 @@ end)()
                                 local pos = Vector2.new(op.X - xs / 2, op.Y - ys / 2)
 
                                 if cfg.box then
-                                    local b, bo = dr(o, "box"), dr(o, "boxOut")
-                                    if b and bo then
-                                        S(b, "Size", size); S(b, "Position", pos); S(b, "Color", c.Box); S(b, "Visible", true)
-                                        S(bo, "Size", size); S(bo, "Position", pos); S(bo, "Color", cBoxOut); S(bo, "Visible", true)
+                                    if cfg.boxStyle == "Corner" then
+                                        off(o, "box"); off(o, "boxOut")
+                                        local cw, ch = xs*0.26, ys*0.22
+                                        local BK = Color3.fromRGB(0,0,0)
+                                        local function sc(key, ax, ay, bx, by, col)
+                                            local w = dr(o, key); if not w then return end
+                                            S(w,"From",Vector2.new(ax,ay)); S(w,"To",Vector2.new(bx,by)); S(w,"Color",col); S(w,"Visible",true)
+                                        end
+                                        local x2,y2 = pos.X+xs, pos.Y+ys
+                                        sc("c1",pos.X,pos.Y,pos.X+cw,pos.Y,BK); sc("c2",pos.X,pos.Y,pos.X,pos.Y+ch,BK)
+                                        sc("c3",x2,pos.Y,x2-cw,pos.Y,BK);       sc("c4",x2,pos.Y,x2,pos.Y+ch,BK)
+                                        sc("c5",pos.X,y2,pos.X+cw,y2,BK);       sc("c6",pos.X,y2,pos.X,y2-ch,BK)
+                                        sc("c7",x2,y2,x2-cw,y2,BK);             sc("c8",x2,y2,x2,y2-ch,BK)
+                                        sc("c9",pos.X,pos.Y,pos.X+cw,pos.Y,c.Box); sc("c10",pos.X,pos.Y,pos.X,pos.Y+ch,c.Box)
+                                        sc("c11",x2,pos.Y,x2-cw,pos.Y,c.Box);      sc("c12",x2,pos.Y,x2,pos.Y+ch,c.Box)
+                                        sc("c13",pos.X,y2,pos.X+cw,y2,c.Box);      sc("c14",pos.X,y2,pos.X,y2-ch,c.Box)
+                                        sc("c15",x2,y2,x2-cw,y2,c.Box);            sc("c16",x2,y2,x2,y2-ch,c.Box)
+                                    else
+                                        for i = 1, 16 do off(o, "c"..i) end
+                                        local b, bo = dr(o, "box"), dr(o, "boxOut")
+                                        if b and bo then
+                                            S(b,"Size",size); S(b,"Position",pos); S(b,"Color",c.Box); S(b,"Visible",true)
+                                            S(bo,"Size",size); S(bo,"Position",pos); S(bo,"Color",cBoxOut); S(bo,"Visible",true)
+                                        end
                                     end
-                                else off(o, "box"); off(o, "boxOut") end
+                                else off(o,"box"); off(o,"boxOut"); for i=1,16 do off(o,"c"..i) end end
 
                                 if cfg.img then
                                     local style, opa, ic = cfg.img3, cfg.imgOp, c.Image
@@ -2102,6 +2127,14 @@ end)()
                                         S(d, "Position", pos + Vector2.new(xs / 2, -15)); S(d, "Visible", true)
                                     end
                                 else off(o, "name") end
+
+                                if cfg.showDist then
+                                    local dw = dr(o, "dist")
+                                    if dw then
+                                        S(dw, "Text", dist.."m"); S(dw, "Size", 11); S(dw, "Font", cfg.mainFont)
+                                        S(dw, "Color", c.Box); S(dw, "Position", pos + Vector2.new(xs/2, ys+3)); S(dw, "Visible", true)
+                                    end
+                                else off(o, "dist") end
 
                                 local ys2 = ys + 2
                                 if cfg.hp then
