@@ -2,7 +2,7 @@ local ENV = (getgenv and getgenv()) or _G
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
-local T, S, K = EXORA.T, EXORA.S, EXORA.K
+local T, S, K, D = EXORA.T, EXORA.S, EXORA.K, EXORA.D
 
 -- ---------------------------------------------------------------- menu rows
 
@@ -14,6 +14,10 @@ local PAGES = {
             T("Scatter (200 pts)",  true),
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
+            D("SA Method", {
+                "Подставка MousePos",
+                "Манипуляция ShootGun",
+            }, "Манипуляция ShootGun"),
         }, right = {
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
@@ -53,6 +57,7 @@ local function features(ctx)
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
     local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
+    local function saMethod()   return Values[P .. "SA Method"] or "Манипуляция ShootGun" end
 
     -- ── scatter: 200-point body sampling ──────────────────────────────
 
@@ -226,7 +231,7 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
-            if enabled() and targeting and mouse_remote then
+            if enabled() and targeting and mouse_remote and saMethod() == "Подставка MousePos" then
                 mouse_remote:FireServer(mouse_arg, target_pos)
             end
         end)
@@ -259,7 +264,7 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            if enabled() and targeting then
+            if enabled() and targeting and saMethod() == "Манипуляция ShootGun" then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
