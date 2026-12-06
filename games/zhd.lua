@@ -427,11 +427,16 @@ local function features(ctx)
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
+
+            -- rapid fire: works independently of SA targeting
+            local isShootGun = args[1] == "ShootGun"
+            local isBackdoor = args[1] == "backdoor"
+
             if enabled() and targeting and saMethod() == "ShootGun" then
                 local origin = workspace.CurrentCamera.CFrame.Position
                 local dir    = (target_pos - origin).Unit
 
-                if args[1] == "ShootGun" and type(args[4]) == "table" then
+                if isShootGun and type(args[4]) == "table" then
                     for _, b in ipairs(args[4]) do
                         if type(b) == "table" then
                             b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
@@ -444,7 +449,7 @@ local function features(ctx)
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
-                if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
+                if isShootGun and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     if rapidfire() then
                         for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
@@ -452,13 +457,19 @@ local function features(ctx)
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
 
-                if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
+                if isBackdoor and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
                     if rapidfire() then
                         for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
                     return old_nc(self, table.unpack(args, 1, args.n))
                 end
+            end
+
+            -- rapid fire without SA (or SA on but no target yet)
+            if rapidfire() and (isShootGun or isBackdoor) then
+                for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                return old_nc(self, table.unpack(args, 1, args.n))
             end
         end
         return old_nc(self, ...)
