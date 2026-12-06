@@ -437,69 +437,60 @@ local function features(ctx)
     mt.__index    = newcclosure(function(self, key) return old_idx(self, key) end)
     mt.__namecall = newcclosure(function(self, ...)
         local method = getnamecallmethod()
-        if method == "FireServer" and not checkcaller() then
-            local args = table.pack(...)
-            -- apply damage multiplier to args[9] (damage value)
-            local function applyDmg()
-                local m = dmgMult()
-                if m and m > 1 and type(args[9]) == "number" then
-                    args[9] = args[9] * m
+        if method ~= "FireServer" or checkcaller() then
+            return old_nc(self, ...)
+        end
+        local args = table.pack(...)
+        if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
+            mouse_remote = self; mouse_arg = args[1]
+            warn("[SA] MousePos remote:", self.Name, "/", args[1])
+        end
+        local isShootGun = args[1] == "ShootGun"
+        local isBackdoor = args[1] == "backdoor"
+        if enabled() and targeting and saMethod() == "ShootGun" then
+            local origin = workspace.CurrentCamera.CFrame.Position
+            local dir    = (target_pos - origin).Unit
+            if isShootGun and type(args[4]) == "table" then
+                for _, b in ipairs(args[4]) do
+                    if type(b) == "table" then
+                        b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
+                        if b.AimPosition ~= nil then b.AimPosition = target_pos end
+                    end
                 end
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
             end
-            if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
-                mouse_remote = self; mouse_arg = args[1]
-                warn("[SA] MousePos remote:", self.Name, "/", args[1])
+            if isShootGun and typeof(args[5]) == "Vector3" then
+                args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
             end
-
-            -- rapid fire: works independently of SA targeting
-            local isShootGun = args[1] == "ShootGun"
-            local isBackdoor = args[1] == "backdoor"
-
-            if enabled() and targeting and saMethod() == "ShootGun" then
-                local origin = workspace.CurrentCamera.CFrame.Position
-                local dir    = (target_pos - origin).Unit
-
-                if isShootGun and type(args[4]) == "table" then
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" then
-                            b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
-                            if b.AimPosition ~= nil then b.AimPosition = target_pos end
-                        end
-                    end
-                    applyDmg()
-                    if rapidfire() then
-                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                    end
-                    return old_nc(self, table.unpack(args, 1, args.n))
+            if isBackdoor and typeof(args[5]) == "Vector3" then
+                args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
-
-                if isShootGun and typeof(args[5]) == "Vector3" then
-                    args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                    applyDmg()
-                    if rapidfire() then
-                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                    end
-                    return old_nc(self, table.unpack(args, 1, args.n))
-                end
-
-                if isBackdoor and typeof(args[5]) == "Vector3" then
-                    args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                    if rapidfire() then
-                        for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                    end
-                    return old_nc(self, table.unpack(args, 1, args.n))
-                end
+                return old_nc(self, table.unpack(args, 1, args.n))
             end
-
-            -- rapid fire without SA (or SA on but no target yet)
-            if rapidfire() and (isShootGun or isBackdoor) then
-                applyDmg()
+        end
+        if (isShootGun or isBackdoor) then
+            local mult = dmgMult()
+            if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+            if rapidfire() then
                 for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
-            -- damage mult only (no rapid fire, no SA target)
-            if (isShootGun or isBackdoor) and dmgMult() > 1 then
-                applyDmg()
+            if mult > 1 then
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
         end
