@@ -1044,7 +1044,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local L = EXORA.Loader.new({ title = "ZHD", minTime = 2.5 })
+local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
     { "Checking executor", function()
         return "Executor: " .. table.concat({ identifyexecutor and identifyexecutor() or "unknown" }, " ")
