@@ -1,5 +1,7 @@
 local ENV = (getgenv and getgenv()) or _G
--- kill previous instance heartbeats on re-exec
+-- properly unload old instance: disconnects all connections, destroys GUI+OV+Drawing objects
+if ENV.EXORA and ENV.EXORA.Unload then pcall(ENV.EXORA.Unload) end
+-- belt+suspenders: kill old heartbeats even if Unload failed
 if ENV.__ZHD_DEAD then ENV.__ZHD_DEAD[1] = true end
 local __ZHD_DEAD = {false}
 ENV.__ZHD_DEAD = __ZHD_DEAD
@@ -833,22 +835,8 @@ local function features(ctx)
         return nil
     end
 
-    -- floating input panel
-    local avGui
-    pcall(function()
-        avGui = Instance.new("ScreenGui")
-        avGui.Name           = "AimViewerGui"
-        avGui.ResetOnSpawn   = false
-        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        avGui.Parent         = typeof(gethui) == "function" and gethui() or game:GetService("CoreGui")
-    end)
-    if not avGui or not avGui.Parent then
-        avGui = Instance.new("ScreenGui")
-        avGui.Name           = "AimViewerGui"
-        avGui.ResetOnSpawn   = false
-        avGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        avGui.Parent         = lp:WaitForChild("PlayerGui")
-    end
+    -- AimViewer overlay panel — lives inside EXORA_OV so it's properly cleaned up and dockable
+    local OV = ENV.EXORA_OV
 
     local function mkFrame(props, parent)
         local f = Instance.new("Frame")
@@ -874,10 +862,10 @@ local function features(ctx)
 
     local panel = mkFrame({
         Size = UDim2.new(0, 260, 0, 100),
-        Position = UDim2.new(0, 40, 0, 220),
+        AnchorPoint = Vector2.new(0, 0),
         BackgroundColor3 = Color3.fromRGB(13, 13, 17),
         BorderSizePixel = 0, Active = true,
-    }, avGui)
+    }, OV.gui)
     mkCorner(10, panel)
     mkStroke(Color3.fromRGB(50, 50, 65), 1, panel)
 
@@ -896,24 +884,12 @@ local function features(ctx)
         Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     }, titleBar)
 
-    -- drag
-    do
-        local drag, dstart, dpos = false, nil, nil
-        titleBar.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                drag = true; dstart = inp.Position; dpos = panel.Position
-            end
-        end)
-        titleBar.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
-        end)
-        UserInputService.InputChanged:Connect(function(inp)
-            if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
-                local d = inp.Position - dstart
-                panel.Position = UDim2.new(dpos.X.Scale, dpos.X.Offset+d.X, dpos.Y.Scale, dpos.Y.Offset+d.Y)
-            end
-        end)
-    end
+    -- drag via EXORA_OV (saves position in config, dockable to menu)
+    local avGrip = OV.gripBtn(panel)
+    avGrip.Position = UDim2.new(1, -26, 0, 3)
+    local avDragW = OV.drag(panel, titleBar, "AimViewer", avGrip, {
+        zones = {"right", "left", "top_right", "bottom_right"}
+    })
 
     local nickBox = Instance.new("TextBox")
     nickBox.Size = UDim2.new(1, -100, 0, 24)
@@ -986,6 +962,7 @@ local function features(ctx)
     track(RunService.Heartbeat:Connect(function()
         if __ZHD_DEAD[1] then return end
         panel.Visible = avEnabled()
+        OV.at(avDragW, 40, 220)
     end))
 
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
@@ -1034,7 +1011,7 @@ local function features(ctx)
     track({ Disconnect = function()
         if selfTracer   then pcall(function() selfTracer:Destroy()   end) end
         if targetTracer then pcall(function() targetTracer:Destroy() end) end
-        pcall(function() avGui:Destroy() end)
+        -- avPanel is in OV.gui, destroyed by EXORA.Unload automatically
     end })
 
     -- ── Triggerbot ────────────────────────────────────────────────────────────
@@ -1083,19 +1060,7 @@ local function features(ctx)
         end
     end))
 
-    -- ── Kill List panel ───────────────────────────────────────────────────────
-    local klGui
-    pcall(function()
-        klGui = Instance.new("ScreenGui")
-        klGui.Name = "KillListGui"; klGui.ResetOnSpawn = false
-        klGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        klGui.Parent = typeof(gethui) == "function" and gethui() or game:GetService("CoreGui")
-    end)
-    if not klGui or not klGui.Parent then
-        klGui = Instance.new("ScreenGui")
-        klGui.Name = "KillListGui"; klGui.ResetOnSpawn = false
-        klGui.Parent = lp:WaitForChild("PlayerGui")
-    end
+    -- ── Kill List panel (EXORA_OV) ────────────────────────────────────────────
 
     local function kl_f(props, par) local f=Instance.new("Frame");     for k,v in pairs(props) do f[k]=v end; f.Parent=par; return f end
     local function kl_l(props, par) local l=Instance.new("TextLabel"); for k,v in pairs(props) do l[k]=v end; l.Parent=par; return l end
@@ -1103,8 +1068,8 @@ local function features(ctx)
     local function kl_r(r, par)     local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r); c.Parent=par end
     local function kl_s(col, t, par)local s=Instance.new("UIStroke"); s.Color=col; s.Thickness=t; s.Parent=par end
 
-    local klPanel = kl_f({ Size=UDim2.new(0,240,0,300), Position=UDim2.new(0,320,0,220),
-        BackgroundColor3=Color3.fromRGB(13,13,17), BorderSizePixel=0, Active=true, Visible=false }, klGui)
+    local klPanel = kl_f({ Size=UDim2.new(0,240,0,300), AnchorPoint=Vector2.new(0,0),
+        BackgroundColor3=Color3.fromRGB(13,13,17), BorderSizePixel=0, Active=true, Visible=false }, OV.gui)
     kl_r(10, klPanel); kl_s(Color3.fromRGB(50,50,65), 1, klPanel)
 
     local klBar = kl_f({ Size=UDim2.new(1,0,0,28), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klPanel)
@@ -1113,21 +1078,12 @@ local function features(ctx)
     kl_l({ Size=UDim2.new(1,-10,1,0), Position=UDim2.new(0,10,0,0), BackgroundTransparency=1, Text="KILL LIST",
         TextColor3=Color3.fromRGB(220,80,80), TextSize=11, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left }, klBar)
 
-    do  -- drag
-        local drag, ds, dp = false, nil, nil
-        klBar.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag=true; ds=inp.Position; dp=klPanel.Position end
-        end)
-        klBar.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag=false end
-        end)
-        UserInputService.InputChanged:Connect(function(inp)
-            if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
-                local d=inp.Position-ds
-                klPanel.Position=UDim2.new(dp.X.Scale,dp.X.Offset+d.X,dp.Y.Scale,dp.Y.Offset+d.Y)
-            end
-        end)
-    end
+    -- drag via EXORA_OV (saves position in config, dockable to menu)
+    local klGrip = OV.gripBtn(klPanel)
+    klGrip.Position = UDim2.new(1, -26, 0, 3)
+    local klDragW = OV.drag(klPanel, klBar, "Kill List", klGrip, {
+        zones = {"right", "left", "bottom_right", "bottom_left"}
+    })
 
     local klInput = Instance.new("TextBox")
     klInput.Size=UDim2.new(1,-58,0,24); klInput.Position=UDim2.new(0,8,0,36)
@@ -1249,8 +1205,11 @@ local function features(ctx)
         tbLastHp = hp
     end))
 
-    track(RunService.Heartbeat:Connect(function() if __ZHD_DEAD[1] then return end; klPanel.Visible = tbShowList() end))
-    track({ Disconnect = function() pcall(function() klGui:Destroy() end) end })
+    track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
+        klPanel.Visible = tbShowList()
+        OV.at(klDragW, 320, 220)
+    end))
 
     local function tbGetTarget()
         local t = mouse2.Target
@@ -1366,7 +1325,9 @@ local steps = {
     { "Preparing interface...", nil, 0.4 },
 }
 if L:Run(steps, 0, 28) then
-    EXORA.Start(L, { id = "zhd", pages = PAGES, features = features })
+    EXORA.Start(L, { id = "zhd", pages = PAGES, features = features,
+        defaults = { ["Overlay/Pos/AimViewer"] = "", ["Overlay/Pos/Kill List"] = "" }
+    })
 end
 
 
