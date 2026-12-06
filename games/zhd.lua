@@ -1189,28 +1189,43 @@ local function features(ctx)
     klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end)
     klClear.MouseButton1Click:Connect(function() tbKillList={}; klRefresh() end)
 
-    -- auto-add killer on death (nearest enemy heuristic)
-    local function klHookChar(char)
-        local hum = char:WaitForChild("Humanoid", 5)
-        if not hum then return end
-        hum.Died:Connect(function()
-            if not tbKillTrack() then return end
+    -- auto-add killer: track nearest enemy on damage, add on respawn
+    local tbProbableKiller = nil
+    local tbLastHp         = 100
+
+    track(RunService.Heartbeat:Connect(function()
+        if not tbKillTrack() then return end
+        local char = lp.Character
+        if not char then return end
+        local hum  = char:FindFirstChildOfClass("Humanoid")
+        if not hum then tbLastHp = 100; return end
+        local hp = hum.Health
+        if hp < tbLastHp and hp > 0 then
             local myRoot = char:FindFirstChild("HumanoidRootPart")
-            if not myRoot then return end
-            local best, bd = nil, math.huge
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p == lp then continue end
-                local pc = p.Character
-                local pr = pc and pc:FindFirstChild("HumanoidRootPart")
-                if not pr then continue end
-                local d = (myRoot.Position - pr.Position).Magnitude
-                if d < bd then best=p; bd=d end
+            if myRoot then
+                local best, bd = nil, math.huge
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p == lp then continue end
+                    local pc = p.Character
+                    local pr = pc and pc:FindFirstChild("HumanoidRootPart")
+                    if not pr then continue end
+                    local d = (myRoot.Position - pr.Position).Magnitude
+                    if d < bd then best=p; bd=d end
+                end
+                if best and bd < 300 then tbProbableKiller = best end
             end
-            if best and bd < 200 then tbKillList[best.Name]=true; klRefresh() end
-        end)
-    end
-    local c0kl = lp.Character; if c0kl then task.spawn(klHookChar, c0kl) end
-    track(lp.CharacterAdded:Connect(function(char) task.spawn(klHookChar, char) end))
+        end
+        tbLastHp = hp
+    end))
+
+    track(lp.CharacterAdded:Connect(function()
+        if tbKillTrack() and tbProbableKiller then
+            tbKillList[tbProbableKiller.Name] = true
+            klRefresh()
+        end
+        tbProbableKiller = nil
+        tbLastHp = 100
+    end))
 
     track(RunService.Heartbeat:Connect(function() klPanel.Visible = tbShowList() end))
     track({ Disconnect = function() pcall(function() klGui:Destroy() end) end })
