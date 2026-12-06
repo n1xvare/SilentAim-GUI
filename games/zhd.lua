@@ -27,6 +27,7 @@ local PAGES = {
             T("Rapid Fire", false),
         }, right = {
             S("Extra Shots", 5, 1, 20, "x"),
+            S("Damage Mult", 1, 1, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -103,6 +104,7 @@ local function features(ctx)
         end
         return base
     end
+    local function dmgMult()    return Values[DM .. "Damage Mult"] or 1 end
     local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
 
     -- migrate stale SA Method value from old config (old Cyrillic strings)
@@ -435,6 +437,13 @@ local function features(ctx)
         local method = getnamecallmethod()
         if method == "FireServer" and not checkcaller() then
             local args = table.pack(...)
+            -- apply damage multiplier to args[9] (damage value)
+            local function applyDmg()
+                local m = dmgMult()
+                if m and m > 1 and type(args[9]) == "number" then
+                    args[9] = args[9] * m
+                end
+            end
             if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
@@ -455,6 +464,7 @@ local function features(ctx)
                             if b.AimPosition ~= nil then b.AimPosition = target_pos end
                         end
                     end
+                    applyDmg()
                     if rapidfire() then
                         for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
@@ -463,6 +473,7 @@ local function features(ctx)
 
                 if isShootGun and typeof(args[5]) == "Vector3" then
                     args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                    applyDmg()
                     if rapidfire() then
                         for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                     end
@@ -480,7 +491,14 @@ local function features(ctx)
 
             -- rapid fire without SA (or SA on but no target yet)
             if rapidfire() and (isShootGun or isBackdoor) then
+                applyDmg()
                 for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+        end
+            -- damage mult only (no rapid fire, no SA)
+            if (isShootGun or isBackdoor) and dmgMult() > 1 then
+                applyDmg()
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
         end
