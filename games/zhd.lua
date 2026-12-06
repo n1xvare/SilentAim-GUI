@@ -34,6 +34,15 @@ local PAGES = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
         }, right = {} },
+        { name = "Triggerbot", id = "TB", left = {
+            T("Triggerbot Enabled", false),
+            T("Hotkey Enable",       false),
+            T("KO Check",            true),
+            T("Melee Check",         true),
+        }, right = {
+            K("Triggerbot Key", "Z"),
+            S("Delay (ms)",     100, 0, 1000, "ms"),
+        }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
             T("KO Check",     true),
@@ -987,6 +996,70 @@ local function features(ctx)
         if targetTracer then pcall(function() targetTracer:Destroy() end) end
         pcall(function() avGui:Destroy() end)
     end })
+
+    -- ── Triggerbot ────────────────────────────────────────────────────────────
+    local TB = "Aim/TB/"
+    local function tbEnabled()    return Values[TB .. "Triggerbot Enabled"] end
+    local function tbHotkeyEn()   return Values[TB .. "Hotkey Enable"] end
+    local function tbDelay()      return (Values[TB .. "Delay (ms)"] or 100) / 1000 end
+    local function tbKoCheck()    return Values[TB .. "KO Check"] end
+    local function tbMeleeCheck() return Values[TB .. "Melee Check"] end
+
+    local tbLastFire = 0
+
+    local function tbGetTarget()
+        local t = mouse2.Target
+        if not t then return nil end
+        local char = t:FindFirstAncestorOfClass("Model")
+        if not char then return nil end
+        local p = Players:GetPlayerFromCharacter(char)
+        if not p or p == lp then return nil end
+        local be = char:FindFirstChild("BodyEffects")
+        if tbKoCheck() and be then
+            local ko = be:FindFirstChild("K.O") or be:FindFirstChild("KO")
+            if ko and ko.Value then return nil end
+        end
+        if not isAlive(char) then return nil end
+        return p
+    end
+
+    local function tbGetTool()
+        local char = lp.Character
+        if not char then return nil end
+        local tool = char:FindFirstChildWhichIsA("Tool")
+        if not tool then return nil end
+        if tbMeleeCheck() then
+            local n = tool.Name:lower()
+            for _, kw in ipairs(MELEE_FOOD) do
+                if n:find(kw, 1, true) then return nil end
+            end
+        end
+        return tool
+    end
+
+    track(RunService.Heartbeat:Connect(function()
+        if not tbEnabled() then return end
+        local now = tick()
+        local delay = tbDelay()
+        if now - tbLastFire < delay then return end
+        if not tbGetTarget() then return end
+        local tool = tbGetTool()
+        if not tool then return end
+        tbLastFire = now
+        task.delay(delay, function()
+            if tbEnabled() and tbGetTarget() then
+                tool:Activate()
+            end
+        end)
+    end))
+
+    track(UserInputService.InputBegan:Connect(function(inp, gpe)
+        if gpe or not tbHotkeyEn() then return end
+        local kCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if kCode and inp.KeyCode == kCode then
+            Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
+        end
+    end))
 end
 
 -- ---------------------------------------------------------------- loader + start
