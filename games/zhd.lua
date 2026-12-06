@@ -44,9 +44,25 @@ local PAGES = {
             T("Hotkey Enable",       false),
             T("KO Check",            true),
             T("Melee Check",         true),
+            T("ForceField Check",    true),
+            T("Wall Check",          false),
+            T("Shoot Only Part",     false),
+            T("Tool Check",          false),
+            T("Revolver",            false),
+            T("Double Barrel",       false),
+            T("Tactical",            false),
+            T("Magnetic FOV",        false),
+            T("WalkSpeed Boost",     false),
         }, right = {
             K("Triggerbot Key", "Z"),
-            S("Delay (ms)",     100, 0, 1000, "ms"),
+            S("Delay (ms)",      100, 0, 1000, "ms"),
+            S("Max Distance",    500, 50, 1000, " st"),
+            D("Target Part", "Head", { "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart" }),
+            D("Trigger Mode", "Toggle", { "Toggle", "Hold" }),
+            S("Magnetic Radius", 100, 50, 500, " px"),
+            K("WalkSpeed Key", "LeftShift"),
+            D("WalkSpeed Mode", "Hold", { "Hold", "Toggle" }),
+            S("WalkSpeed Value", 50, 16, 300, ""),
         }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
@@ -1024,22 +1040,95 @@ local function features(ctx)
     local function tbDelay()      return (Values[TB .. "Delay (ms)"] or 100) / 1000 end
     local function tbKoCheck()    return Values[TB .. "KO Check"] end
     local function tbMeleeCheck() return Values[TB .. "Melee Check"] end
+    local function tbFFCheck()    return Values[TB .. "ForceField Check"] ~= false end
+    local function tbWallChk()    return Values[TB .. "Wall Check"] end
+    local function tbShootPart()  return Values[TB .. "Shoot Only Part"] end
+    local function tbMaxDist()    return Values[TB .. "Max Distance"] or 500 end
+    local function tbTargetPart() return Values[TB .. "Target Part"] or "Head" end
+    local function tbMode()       return Values[TB .. "Trigger Mode"] or "Toggle" end
+    local function tbToolChk()    return Values[TB .. "Tool Check"] end
+    local function tbMagnetic()   return Values[TB .. "Magnetic FOV"] end
+    local function tbMagRadius()  return Values[TB .. "Magnetic Radius"] or 100 end
+    local function tbWsEnabled()  return Values[TB .. "WalkSpeed Boost"] end
+    local function tbWsValue()    return Values[TB .. "WalkSpeed Value"] or 50 end
+    local function tbWsMode()     return Values[TB .. "WalkSpeed Mode"] or "Hold" end
 
-    local tbLastFire = 0
+    local tbLastFire   = 0
+    local tbKeyHeld    = false
+    local tbWsHeld     = false
+    local tbWsToggled  = false
+    local tbWsBase     = 16
+
+    -- capture base walkspeed on spawn
+    local function tbCacheWalkSpeed(char)
+        task.wait(0.15)
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then tbWsBase = hum.WalkSpeed end
+    end
+    local c0ws = lp.Character; if c0ws then task.spawn(tbCacheWalkSpeed, c0ws) end
+    track(lp.CharacterAdded:Connect(function(char)
+        tbWsToggled = false; tbWsHeld = false
+        tbCacheWalkSpeed(char)
+    end))
+
+    -- magnetic FOV circle
+    local tbFovCircle
+    pcall(function()
+        tbFovCircle             = Drawing.new("Circle")
+        tbFovCircle.Visible     = false
+        tbFovCircle.Thickness   = 2
+        tbFovCircle.NumSides    = 48
+        tbFovCircle.Color       = Color3.fromRGB(255, 255, 255)
+        tbFovCircle.Filled      = false
+        tbFovCircle.Transparency = 0.35
+    end)
+    track(RunService.RenderStepped:Connect(function()
+        if not tbFovCircle then return end
+        if tbEnabled() and tbMagnetic() then
+            tbFovCircle.Position = UserInputService:GetMouseLocation()
+            tbFovCircle.Radius   = tbMagRadius()
+            tbFovCircle.Visible  = true
+        else
+            tbFovCircle.Visible = false
+        end
+    end))
 
     local function tbGetTarget()
         local t = mouse2.Target
         if not t then return nil end
+        if tbShootPart() and t.Name ~= tbTargetPart() then return nil end
         local char = t:FindFirstAncestorOfClass("Model")
         if not char then return nil end
         local p = Players:GetPlayerFromCharacter(char)
         if not p or p == lp then return nil end
+        if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if tbKoCheck() and hum then
+            if hum.Health <= 0 or hum:GetState() == Enum.HumanoidStateType.Dead then return nil end
+        end
+        -- also check BodyEffects K.O BoolValue (ZHD-specific)
         local be = char:FindFirstChild("BodyEffects")
         if tbKoCheck() and be then
             local ko = be:FindFirstChild("K.O") or be:FindFirstChild("KO")
             if ko and ko.Value then return nil end
         end
         if not isAlive(char) then return nil end
+        local lc = lp.Character
+        if lc then
+            local myRoot = lc:FindFirstChild("HumanoidRootPart")
+            local tRoot  = char:FindFirstChild("HumanoidRootPart")
+            if myRoot and tRoot and (myRoot.Position - tRoot.Position).Magnitude > tbMaxDist() then return nil end
+        end
+        if tbWallChk() then
+            local origin = workspace.CurrentCamera.CFrame.Position
+            local dir    = t.Position - origin
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = lc and {lc} or {}
+            params.IgnoreWater = true
+            local hit = workspace:Raycast(origin, dir, params)
+            if hit and not hit.Instance:IsDescendantOf(char) then return nil end
+        end
         return p
     end
 
@@ -1048,10 +1137,24 @@ local function features(ctx)
         if not char then return nil end
         local tool = char:FindFirstChildWhichIsA("Tool")
         if not tool then return nil end
+        local n = tool.Name:lower()
+        -- melee/food check
         if tbMeleeCheck() then
-            local n = tool.Name:lower()
             for _, kw in ipairs(MELEE_FOOD) do
                 if n:find(kw, 1, true) then return nil end
+            end
+        end
+        -- tool whitelist
+        if tbToolChk() then
+            local rev  = Values[TB .. "Revolver"]
+            local dbl  = Values[TB .. "Double Barrel"]
+            local tact = Values[TB .. "Tactical"]
+            local anyOn = rev or dbl or tact
+            if anyOn then
+                local ok = (rev  and n:find("revolver", 1, true)) or
+                           (dbl  and (n:find("double", 1, true) or n:find("barrel", 1, true))) or
+                           (tact and (n:find("tactical", 1, true) or n:find("tact", 1, true)))
+                if not ok then return nil end
             end
         end
         return tool
@@ -1059,6 +1162,7 @@ local function features(ctx)
 
     track(RunService.Heartbeat:Connect(function()
         if not tbEnabled() then return end
+        if tbMode() == "Hold" and not tbKeyHeld then return end
         local now = tick()
         local delay = tbDelay()
         if now - tbLastFire < delay then return end
@@ -1073,13 +1177,52 @@ local function features(ctx)
         end)
     end))
 
+    -- walkspeed heartbeat
+    track(RunService.Heartbeat:Connect(function()
+        if not tbWsEnabled() then return end
+        local char = lp.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local active = (tbWsMode() == "Hold" and tbWsHeld) or (tbWsMode() == "Toggle" and tbWsToggled)
+        hum.WalkSpeed = active and tbWsValue() or tbWsBase
+    end))
+
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
-        if gpe or not tbHotkeyEn() then return end
-        local kCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
-        if kCode and inp.KeyCode == kCode then
-            Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
+        if gpe then return end
+        -- trigger key
+        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if tbkCode and inp.KeyCode == tbkCode then
+            tbKeyHeld = true
+            if tbMode() == "Toggle" and tbHotkeyEn() then
+                Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
+            end
+        end
+        -- walkspeed key
+        local wskCode = keyOf(Values[TB .. "WalkSpeed Key"] or "LeftShift")
+        if wskCode and inp.KeyCode == wskCode then
+            if tbWsMode() == "Hold" then
+                tbWsHeld = true
+            else
+                tbWsToggled = not tbWsToggled
+            end
         end
     end))
+    track(UserInputService.InputEnded:Connect(function(inp)
+        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if tbkCode and inp.KeyCode == tbkCode then tbKeyHeld = false end
+        local wskCode = keyOf(Values[TB .. "WalkSpeed Key"] or "LeftShift")
+        if wskCode and inp.KeyCode == wskCode then tbWsHeld = false end
+    end))
+    track({ Disconnect = function()
+        if tbFovCircle then pcall(function() tbFovCircle:Remove() end) end
+        -- reset walkspeed on unload
+        local char = lp.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = tbWsBase end
+        end
+    end })
 end
 
 -- ---------------------------------------------------------------- loader + start
