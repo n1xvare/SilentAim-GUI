@@ -235,14 +235,14 @@ local function features(ctx)
         return true
     end
 
-    -- FOV check: proxMouse=true → closest to crosshair; false → closest to local player physically
+    -- FOV check: proximity()=true → closest to crosshair; false → closest to local player physically
     local function getTarget()
         if gunchk() and not lpHasGun() then return nil end
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
         local lpChar   = lp.Character
         local lpRoot   = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
-        local byMouse  = proxMouse()
+        local byMouse  = proximity()
         local best, bd = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p == lp then continue end
