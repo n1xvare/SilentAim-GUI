@@ -25,9 +25,9 @@ local PAGES = {
         }},
         { name = "Damage", id = "DMG", left = {
             T("Rapid Fire", false),
+            S("Damage Mult", 1, 1, 10, "x"),
         }, right = {
             S("Extra Shots", 5, 1, 20, "x"),
-            S("Damage Mult", 1, 1, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
