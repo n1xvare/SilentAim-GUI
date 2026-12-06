@@ -46,23 +46,15 @@ local PAGES = {
             T("Melee Check",         true),
             T("ForceField Check",    true),
             T("Wall Check",          false),
-            T("Shoot Only Part",     false),
             T("Tool Check",          false),
-            T("Revolver",            false),
-            T("Double Barrel",       false),
-            T("Tactical",            false),
             T("Magnetic FOV",        false),
-            T("WalkSpeed Boost",     false),
         }, right = {
             K("Triggerbot Key", "Z"),
             S("Delay (ms)",      100, 0, 1000, "ms"),
             S("Max Distance",    500, 50, 1000, " st"),
-            D("Target Part", "Head", { "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart" }),
+            D("Allowed Weapon", "Any", { "Any", "Revolver", "Double Barrel", "Tactical" }),
             D("Trigger Mode", "Toggle", { "Toggle", "Hold" }),
             S("Magnetic Radius", 100, 50, 500, " px"),
-            K("WalkSpeed Key", "LeftShift"),
-            D("WalkSpeed Mode", "Hold", { "Hold", "Toggle" }),
-            S("WalkSpeed Value", 50, 16, 300, ""),
         }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
@@ -1042,34 +1034,15 @@ local function features(ctx)
     local function tbMeleeCheck() return Values[TB .. "Melee Check"] end
     local function tbFFCheck()    return Values[TB .. "ForceField Check"] ~= false end
     local function tbWallChk()    return Values[TB .. "Wall Check"] end
-    local function tbShootPart()  return Values[TB .. "Shoot Only Part"] end
     local function tbMaxDist()    return Values[TB .. "Max Distance"] or 500 end
-    local function tbTargetPart() return Values[TB .. "Target Part"] or "Head" end
     local function tbMode()       return Values[TB .. "Trigger Mode"] or "Toggle" end
     local function tbToolChk()    return Values[TB .. "Tool Check"] end
+    local function tbAllowedWpn() return Values[TB .. "Allowed Weapon"] or "Any" end
     local function tbMagnetic()   return Values[TB .. "Magnetic FOV"] end
     local function tbMagRadius()  return Values[TB .. "Magnetic Radius"] or 100 end
-    local function tbWsEnabled()  return Values[TB .. "WalkSpeed Boost"] end
-    local function tbWsValue()    return Values[TB .. "WalkSpeed Value"] or 50 end
-    local function tbWsMode()     return Values[TB .. "WalkSpeed Mode"] or "Hold" end
 
-    local tbLastFire   = 0
-    local tbKeyHeld    = false
-    local tbWsHeld     = false
-    local tbWsToggled  = false
-    local tbWsBase     = 16
-
-    -- capture base walkspeed on spawn
-    local function tbCacheWalkSpeed(char)
-        task.wait(0.15)
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then tbWsBase = hum.WalkSpeed end
-    end
-    local c0ws = lp.Character; if c0ws then task.spawn(tbCacheWalkSpeed, c0ws) end
-    track(lp.CharacterAdded:Connect(function(char)
-        tbWsToggled = false; tbWsHeld = false
-        tbCacheWalkSpeed(char)
-    end))
+    local tbLastFire = 0
+    local tbKeyHeld  = false
 
     -- magnetic FOV circle
     local tbFovCircle
@@ -1096,7 +1069,6 @@ local function features(ctx)
     local function tbGetTarget()
         local t = mouse2.Target
         if not t then return nil end
-        if tbShootPart() and t.Name ~= tbTargetPart() then return nil end
         local char = t:FindFirstAncestorOfClass("Model")
         if not char then return nil end
         local p = Players:GetPlayerFromCharacter(char)
@@ -1144,16 +1116,13 @@ local function features(ctx)
                 if n:find(kw, 1, true) then return nil end
             end
         end
-        -- tool whitelist
+        -- tool whitelist (dropdown)
         if tbToolChk() then
-            local rev  = Values[TB .. "Revolver"]
-            local dbl  = Values[TB .. "Double Barrel"]
-            local tact = Values[TB .. "Tactical"]
-            local anyOn = rev or dbl or tact
-            if anyOn then
-                local ok = (rev  and n:find("revolver", 1, true)) or
-                           (dbl  and (n:find("double", 1, true) or n:find("barrel", 1, true))) or
-                           (tact and (n:find("tactical", 1, true) or n:find("tact", 1, true)))
+            local wpn = tbAllowedWpn()
+            if wpn ~= "Any" then
+                local ok = (wpn == "Revolver"     and n:find("revolver", 1, true)) or
+                           (wpn == "Double Barrel" and (n:find("double", 1, true) or n:find("barrel", 1, true))) or
+                           (wpn == "Tactical"      and (n:find("tactical", 1, true) or n:find("tact", 1, true)))
                 if not ok then return nil end
             end
         end
@@ -1177,20 +1146,8 @@ local function features(ctx)
         end)
     end))
 
-    -- walkspeed heartbeat
-    track(RunService.Heartbeat:Connect(function()
-        if not tbWsEnabled() then return end
-        local char = lp.Character
-        if not char then return end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum then return end
-        local active = (tbWsMode() == "Hold" and tbWsHeld) or (tbWsMode() == "Toggle" and tbWsToggled)
-        hum.WalkSpeed = active and tbWsValue() or tbWsBase
-    end))
-
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
-        -- trigger key
         local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
         if tbkCode and inp.KeyCode == tbkCode then
             tbKeyHeld = true
@@ -1198,30 +1155,13 @@ local function features(ctx)
                 Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
             end
         end
-        -- walkspeed key
-        local wskCode = keyOf(Values[TB .. "WalkSpeed Key"] or "LeftShift")
-        if wskCode and inp.KeyCode == wskCode then
-            if tbWsMode() == "Hold" then
-                tbWsHeld = true
-            else
-                tbWsToggled = not tbWsToggled
-            end
-        end
     end))
     track(UserInputService.InputEnded:Connect(function(inp)
         local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
         if tbkCode and inp.KeyCode == tbkCode then tbKeyHeld = false end
-        local wskCode = keyOf(Values[TB .. "WalkSpeed Key"] or "LeftShift")
-        if wskCode and inp.KeyCode == wskCode then tbWsHeld = false end
     end))
     track({ Disconnect = function()
         if tbFovCircle then pcall(function() tbFovCircle:Remove() end) end
-        -- reset walkspeed on unload
-        local char = lp.Character
-        if char then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum then hum.WalkSpeed = tbWsBase end
-        end
     end })
 end
 
