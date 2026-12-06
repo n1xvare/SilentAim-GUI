@@ -1314,6 +1314,10 @@ local function features(ctx)
         local now = tick()
         local delay = tbDelay()
         if now - tbLastFire < delay then return end
+        -- DEBUG
+        if tick() % 3 < 0.02 then
+            warn("[PO]", tostring(Values[TB.."Priority Only"]), "listSize=", (function() local n=0; for _ in pairs(tbKillList) do n=n+1 end; return n end)())
+        end
         if not tbGetTarget() then return end
         local tool = tbGetTool()
         if not tool then return end
