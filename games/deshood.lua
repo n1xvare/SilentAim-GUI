@@ -42,11 +42,7 @@ local PAGES = {
         { name = "Triggerbot", id = "TB", left = {
             T("Triggerbot Enabled", false),
             T("Hotkey Enable",       false),
-            T("KO Check",            true),
-            T("Melee Check",         true),
             T("ForceField Check",    true),
-            T("Wall Check",          false),
-            T("Tool Check",          false),
             T("Magnetic FOV",        false),
             T("Kill Tracking",       false),
             T("Priority Only",       false),
@@ -872,13 +868,9 @@ local function features(ctx)
     local function tbEnabled()       return Values[TB .. "Triggerbot Enabled"] end
     local function tbHotkeyEn()      return Values[TB .. "Hotkey Enable"] end
     local function tbDelay()         return (Values[TB .. "Delay (ms)"] or 100) / 1000 end
-    local function tbKoCheck()       return Values[TB .. "KO Check"] ~= false end
-    local function tbMeleeCheck()    return Values[TB .. "Melee Check"] ~= false end
     local function tbFFCheck()       return Values[TB .. "ForceField Check"] ~= false end
-    local function tbWallChk()       return Values[TB .. "Wall Check"] end
     local function tbMaxDist()       return Values[TB .. "Max Distance"] or 500 end
     local function tbMode()          return Values[TB .. "Trigger Mode"] or "Toggle" end
-    local function tbToolChk()       return Values[TB .. "Tool Check"] end
     local function tbAllowedWpn()    return Values[TB .. "Allowed Weapon"] or "Any" end
     local function tbMagnetic()      return Values[TB .. "Magnetic FOV"] end
     local function tbMagRadius()     return Values[TB .. "Magnetic Radius"] or 100 end
@@ -923,15 +915,15 @@ local function features(ctx)
         end
         if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
         if not isAlive(char) then return nil end
-        if tbKoCheck() and isKOd(p) then return nil end
+        if kochk() and isKOd(p) then return nil end
         local lc = lp.Character
         if lc then
             local myRoot = lc:FindFirstChild("HumanoidRootPart")
             local tRoot  = char:FindFirstChild("HumanoidRootPart")
             if myRoot and tRoot and (myRoot.Position - tRoot.Position).Magnitude > tbMaxDist() then return nil end
         end
-        if tbWallChk() and wallBlocked(char) then return nil end
-        if tbMeleeCheck() and not lpHasGun() then return nil end
+        if wallchk() and wallBlocked(char) then return nil end
+        if gunchk() and not lpHasGun() then return nil end
         if tbMagnetic() then
             local cam = workspace.CurrentCamera
             local mousePos = UserInputService:GetMouseLocation()
@@ -944,7 +936,7 @@ local function features(ctx)
             end
         end
         local wpn = tbAllowedWpn()
-        if tbToolChk() and wpn ~= "Any" then
+        if wpn ~= "Any" then
             local lc2 = lp.Character
             local tool = lc2 and lc2:FindFirstChildWhichIsA("Tool")
             local n = tool and tool.Name:lower() or ""
@@ -961,7 +953,7 @@ local function features(ctx)
         if not char then return nil end
         local tool = char:FindFirstChildWhichIsA("Tool")
         if not tool then return nil end
-        if tbMeleeCheck() then
+        if gunchk() then
             local n = tool.Name:lower()
             for _, kw in ipairs(MELEE_FOOD) do
                 if n:find(kw, 1, true) then return nil end
