@@ -179,13 +179,18 @@ local function features(ctx)
         return workspace:Raycast(origin, direction, params) ~= nil
     end
 
-    local function isKOd(char)
-        for _, name in ipairs({"KO","Dead","IsKO","Ragdoll"}) do
-            local v = char:FindFirstChild(name)
-            if v and v:IsA("BoolValue") and v.Value then return true end
+    local function isKOd(p)
+        -- workspace.Players.<name>.BodyEffects["K.O"] BoolValue
+        local char = p.Character
+        if not char then return false end
+        local be = workspace:FindFirstChild("Players") and workspace.Players:FindFirstChild(p.Name)
+        if not be then be = char end
+        local bodyFx = be:FindFirstChild("BodyEffects") or char:FindFirstChild("BodyEffects")
+        if bodyFx then
+            local ko = bodyFx:FindFirstChild("K.O")
+            if ko and ko:IsA("BoolValue") then return ko.Value end
         end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        return hum ~= nil and hum:GetState() == Enum.HumanoidStateType.Physics
+        return false
     end
 
     local function hasGun(char) return char:FindFirstChildWhichIsA("Tool") ~= nil end
@@ -196,17 +201,25 @@ local function features(ctx)
     end
 
     local function getCrewOf(p)
-        for _, path in ipairs({{"Crew"},{"Data","Crew"},{"PlayerData","Crew"},{"leaderstats","Crew"}}) do
-            local cur = p
-            for _, n in ipairs(path) do cur = cur and cur:FindFirstChild(n) end
-            if cur and typeof(cur.Value) == "string" and cur.Value ~= "" then return cur.Value end
+        -- Players.<name>.DataFolder.Information.Crew StringValue
+        local df = p:FindFirstChild("DataFolder")
+        if df then
+            local info = df:FindFirstChild("Information")
+            if info then
+                local crew = info:FindFirstChild("Crew")
+                if crew and crew:IsA("StringValue") and crew.Value ~= "" then
+                    return crew.Value
+                end
+            end
         end
         return nil
     end
 
     local function sameCrew(player)
         local mc = getCrewOf(lp)
-        return mc ~= nil and mc == getCrewOf(player)
+        if mc == nil or mc == "" then return false end
+        local tc = getCrewOf(player)
+        return tc ~= nil and tc ~= "" and mc == tc
     end
 
     local MELEE_FOOD = {"knife","bat","fist","food","burger","pizza","coffee","hotdog","sandwich","donut","brick"}
@@ -233,7 +246,7 @@ local function features(ctx)
             if teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
             local char = p.Character
             if not isAlive(char) then continue end
-            if kochk()     and isKOd(char)   then continue end
+            if kochk()     and isKOd(p)      then continue end
             if friendchk() and isFriend(p)   then continue end
             if crewchk()   and sameCrew(p)   then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
