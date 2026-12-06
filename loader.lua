@@ -1,4 +1,4 @@
---==============================================================================
+﻿--==============================================================================
 -- EXORA loader. Run:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/loader.lua"))()
 --
@@ -53,6 +53,13 @@ local GAMES = {
     {
         id = "silentaim", name = "Silent Aim", script = "games/silentaim_v2.lua",
         placeIds = { 72718817924627 },
+    },
+    {
+        id = "zhd", name = "ZHD", script = "games/zhd.lua",
+        placeIds = { 138014591158268 },
+        gameIds  = { 10750223358 },
+        -- ZHD-specific remote used as a fingerprint (not present in Boom Hood or other Da Hood clones)
+        detect   = all({ "ReplicatedStorage", "ZHDModWarn" }),
     },
 }
 
@@ -110,3 +117,4 @@ local fn, err = loadstring(src, "=" .. game_.script)
 if not fn then return notify(game_.script .. ": " .. tostring(err)) end
 local ran, runErr = pcall(fn)
 if not ran then notify(game_.name .. " failed to start: " .. tostring(runErr)) end
+
