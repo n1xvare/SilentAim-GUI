@@ -8,7 +8,7 @@ ENV.__ZHD_DEAD = __ZHD_DEAD
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
-local T, S, K, D = EXORA.T, EXORA.S, EXORA.K, EXORA.D
+local T, S, K, D, B = EXORA.T, EXORA.S, EXORA.K, EXORA.D, EXORA.B
 
 -- ---------------------------------------------------------------- menu rows
 
@@ -44,6 +44,7 @@ local PAGES = {
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
+            { t = "players", l = "Watch Target", h = 180 },
         }, right = {} },
         { name = "Triggerbot", id = "TB", left = {
             T("Triggerbot Enabled", false),
@@ -56,7 +57,17 @@ local PAGES = {
             T("Magnetic FOV",        false),
             T("Kill Tracking",       false),
             T("Priority Only",       false),
-            T("Show Kill List",      false),
+            { t = "players", l = "Kill Targets", h = 200 },
+            B("Clear Kill Targets", "Clear", function()
+                local exora = (getgenv and getgenv() or _G).EXORA
+                if exora and exora.STATUS then
+                    for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+                        if exora.STATUS.get(p) == "enemy" then
+                            exora.STATUS.set(p, "neutral")
+                        end
+                    end
+                end
+            end),
         }, right = {
             K("Triggerbot Key", "Z"),
             S("Delay (ms)",      100, 0, 1000, "ms"),
@@ -106,6 +117,7 @@ local PAGES = {
 
 local function features(ctx)
     local Values, track = ctx.Values, ctx.track
+    local STATUS = ctx.STATUS
 
     local Players          = game:GetService("Players")
     local RunService       = game:GetService("RunService")
@@ -824,122 +836,6 @@ local function features(ctx)
         return p
     end
 
-    local function findPlayerByName(name)
-        local low = name:lower()
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name:lower() == low or p.DisplayName:lower() == low then return p end
-        end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name:lower():find(low, 1, true) or p.DisplayName:lower():find(low, 1, true) then return p end
-        end
-        return nil
-    end
-
-    -- AimViewer overlay — EXORA-styled glass panel inside EXORA_OV
-    local OV  = ENV.EXORA_OV
-    local cn  = ctx.new
-    local rg  = ctx.reg
-    local tf  = ctx.setFont
-    local cc  = ctx.corner
-
-    local panel = OV.glass("Frame", {
-        Size = UDim2.fromOffset(260, 108),
-        AnchorPoint = Vector2.new(0, 0),
-        Active = true, ClipsDescendants = true,
-    }, OV.gui, 10)
-
-    local titleBar = cn("Frame", { Size = UDim2.new(1,0,0,30), BackgroundTransparency = 1 }, panel)
-    OV.lbl(titleBar, 10, "sub", Enum.FontWeight.Bold, {
-        Text = "AIMVIEWER",
-        Position = UDim2.fromOffset(12, 0),
-        Size = UDim2.new(1, -38, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-
-    local avGrip = OV.gripBtn(panel)
-    avGrip.Position = UDim2.new(1, -26, 0, 4)
-    local avDragW = OV.drag(panel, titleBar, "AimViewer", avGrip, {
-        zones = {"right", "left", "top_right", "bottom_right"}
-    })
-
-    local nickBox = cn("TextBox", {
-        Position = UDim2.fromOffset(10, 36), Size = UDim2.fromOffset(166, 22),
-        Text = "", PlaceholderText = "ник игрока...",
-        TextSize = 11, ClearTextOnFocus = false,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
-    }, panel)
-    cc(nickBox, 7)
-    rg(nickBox, "BackgroundColor3", "ctrl"); rg(nickBox, "BackgroundTransparency", "ctrlT")
-    rg(nickBox, "TextColor3", "text"); rg(nickBox, "PlaceholderColor3", "sub"); tf(nickBox)
-    cn("UIPadding", { PaddingLeft = UDim.new(0, 8) }, nickBox)
-    local nickBoxStroke = cn("UIStroke", { Thickness = 1 }, nickBox)
-    rg(nickBoxStroke, "Color", "ctrlStroke"); rg(nickBoxStroke, "Transparency", "ctrlStrokeT")
-    track(nickBox.Focused:Connect(function() ctx.tw(nickBoxStroke, { Color = OV.col("purple"), Transparency = 0.15 }, 0.15) end))
-    track(nickBox.FocusLost:Connect(function() ctx.tw(nickBoxStroke, { Color = OV.col("ctrlStroke"), Transparency = OV.col("ctrlStrokeT") or 0 }, 0.2) end))
-
-    local trackBtn = cn("TextButton", {
-        Position = UDim2.fromOffset(182, 36), Size = UDim2.fromOffset(36, 22),
-        ZIndex = 2, AutoButtonColor = false,
-    }, panel)
-    cc(trackBtn, 7); rg(trackBtn, "BackgroundColor3", "accent"); trackBtn.BackgroundTransparency = 0.12
-    local tbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="Track", TextSize=10, ZIndex=3 }, trackBtn)
-    tf(tbl, Enum.FontWeight.SemiBold); rg(tbl, "TextColor3", "accentInk")
-    track(trackBtn.MouseEnter:Connect(function() ctx.tw(trackBtn, { BackgroundTransparency = 0 }, 0.12) end))
-    track(trackBtn.MouseLeave:Connect(function() ctx.tw(trackBtn, { BackgroundTransparency = 0.12 }, 0.12) end))
-
-    local clearBtn = cn("TextButton", {
-        Position = UDim2.fromOffset(224, 36), Size = UDim2.fromOffset(28, 22),
-        ZIndex = 2, AutoButtonColor = false,
-    }, panel)
-    cc(clearBtn, 7); rg(clearBtn, "BackgroundColor3", "ctrl"); clearBtn.BackgroundTransparency = 0
-    local cbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="✕", TextSize=12, ZIndex=3 }, clearBtn)
-    tf(cbl); rg(cbl, "TextColor3", "sub")
-    track(clearBtn.MouseEnter:Connect(function() ctx.tw(clearBtn, { BackgroundTransparency = 0.5 }, 0.1) end))
-    track(clearBtn.MouseLeave:Connect(function() ctx.tw(clearBtn, { BackgroundTransparency = 0 }, 0.1) end))
-
-    local statusLbl = OV.lbl(panel, 10, "sub", nil, {
-        Position = UDim2.fromOffset(10, 68),
-        Text = "Target: none",
-        Size = UDim2.new(1, -20, 0, 18),
-        AutomaticSize = Enum.AutomaticSize.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-
-    local avTarget = nil
-
-    local function refreshStatus()
-        if avTarget then
-            statusLbl.Text = "Target: " .. avTarget
-            statusLbl.TextColor3 = OV.col("purple")
-        else
-            statusLbl.Text = "Target: none"
-            statusLbl.TextColor3 = OV.col("sub")
-        end
-    end
-
-    track(trackBtn.MouseButton1Click:Connect(function()
-        local nick = nickBox.Text:match("^%s*(.-)%s*$")
-        if nick == "" then return end
-        local found = findPlayerByName(nick)
-        if found then
-            avTarget = found.Name; refreshStatus()
-        else
-            statusLbl.Text = "не найден: " .. nick
-            statusLbl.TextColor3 = OV.col("warn") or Color3.fromRGB(255,205,110)
-        end
-    end))
-
-    track(clearBtn.MouseButton1Click:Connect(function()
-        avTarget = nil; refreshStatus()
-    end))
-
-    track(RunService.Heartbeat:Connect(function()
-        if __ZHD_DEAD[1] then return end
-        panel.Visible = avEnabled()
-        OV.at(avDragW, 40, 220)
-    end))
-
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
         local kCode = keyOf(Values[AV .. "AimViewer Key"] or "RightControl")
@@ -968,15 +864,19 @@ local function features(ctx)
             end
         end
 
-        if avTarget then
-            local tp = findPlayerByName(avTarget)
-            if tp and tp.Character then
-                local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
-                if hum2 and hum2.Health > 0 then
-                    local handle2 = getHandle(tp.Character)
-                    local aim2    = getAimPos(tp.Character, false)
-                    if handle2 and aim2 then
-                        targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+        if STATUS then
+            for _, tp in ipairs(Players:GetPlayers()) do
+                if tp ~= lp and STATUS.get(tp) == "friendly" then
+                    if tp.Character then
+                        local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
+                        if hum2 and hum2.Health > 0 then
+                            local handle2 = getHandle(tp.Character)
+                            local aim2    = getAimPos(tp.Character, false)
+                            if handle2 and aim2 then
+                                targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+                                break
+                            end
+                        end
                     end
                 end
             end
@@ -986,7 +886,6 @@ local function features(ctx)
     track({ Disconnect = function()
         if selfTracer   then pcall(function() selfTracer:Destroy()   end) end
         if targetTracer then pcall(function() targetTracer:Destroy() end) end
-        -- avPanel is in OV.gui, destroyed by EXORA.Unload automatically
     end })
 
     -- ── Triggerbot ────────────────────────────────────────────────────────────
@@ -1006,11 +905,9 @@ local function features(ctx)
     local function tbMagRadius()     return Values[TB .. "Magnetic Radius"] or 100 end
     local function tbKillTrack()     return Values[TB .. "Kill Tracking"] end
     local function tbPriorityOnly()  return Values[TB .. "Priority Only"] end
-    local function tbShowList()      return Values[TB .. "Show Kill List"] end
 
     local tbLastFire = 0
     local tbKeyHeld  = false
-    local tbKillList = {} -- {[playerName] = true}
 
     -- magnetic FOV circle
     local tbFovCircle
@@ -1033,125 +930,6 @@ local function features(ctx)
         else
             tbFovCircle.Visible = false
         end
-    end))
-
-    -- ── Kill List panel — EXORA-styled glass panel inside EXORA_OV ───────────
-
-    local klPanel = OV.glass("Frame", {
-        Size = UDim2.fromOffset(240, 300),
-        AnchorPoint = Vector2.new(0, 0),
-        Active = true, ClipsDescendants = true, Visible = false,
-    }, OV.gui, 10)
-
-    local klBar = cn("Frame", { Size = UDim2.new(1,0,0,30), BackgroundTransparency = 1 }, klPanel)
-    OV.lbl(klBar, 10, "purple", Enum.FontWeight.Bold, {
-        Text = "KILL LIST",
-        Position = UDim2.fromOffset(12, 0),
-        Size = UDim2.new(1, -38, 1, 0),
-        AutomaticSize = Enum.AutomaticSize.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    local klGrip = OV.gripBtn(klPanel)
-    klGrip.Position = UDim2.new(1, -26, 0, 4)
-    local klDragW = OV.drag(klPanel, klBar, "Kill List", klGrip, {
-        zones = {"right", "left", "bottom_right", "bottom_left"}
-    })
-
-    local klInput = cn("TextBox", {
-        Position = UDim2.fromOffset(10, 36), Size = UDim2.fromOffset(170, 22),
-        Text = "", PlaceholderText = "ник игрока...",
-        TextSize = 11, ClearTextOnFocus = false,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
-    }, klPanel)
-    cc(klInput, 7)
-    rg(klInput, "BackgroundColor3", "ctrl"); rg(klInput, "BackgroundTransparency", "ctrlT")
-    rg(klInput, "TextColor3", "text"); rg(klInput, "PlaceholderColor3", "sub"); tf(klInput)
-    cn("UIPadding", { PaddingLeft = UDim.new(0, 8) }, klInput)
-    local klInputStroke = cn("UIStroke", { Thickness = 1 }, klInput)
-    rg(klInputStroke, "Color", "ctrlStroke"); rg(klInputStroke, "Transparency", "ctrlStrokeT")
-    track(klInput.Focused:Connect(function() ctx.tw(klInputStroke, { Color = OV.col("purple"), Transparency = 0.15 }, 0.15) end))
-    track(klInput.FocusLost:Connect(function() ctx.tw(klInputStroke, { Color = OV.col("ctrlStroke"), Transparency = OV.col("ctrlStrokeT") or 0 }, 0.2) end))
-
-    local klAdd = cn("TextButton", {
-        Position = UDim2.fromOffset(188, 36), Size = UDim2.fromOffset(42, 22),
-        ZIndex = 2, AutoButtonColor = false,
-    }, klPanel)
-    cc(klAdd, 7); rg(klAdd, "BackgroundColor3", "accent"); klAdd.BackgroundTransparency = 0.12
-    local klAddLbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="+", TextSize=16, ZIndex=3 }, klAdd)
-    tf(klAddLbl, Enum.FontWeight.SemiBold); rg(klAddLbl, "TextColor3", "accentInk")
-    track(klAdd.MouseEnter:Connect(function() ctx.tw(klAdd, { BackgroundTransparency = 0 }, 0.1) end))
-    track(klAdd.MouseLeave:Connect(function() ctx.tw(klAdd, { BackgroundTransparency = 0.12 }, 0.1) end))
-
-    do local d = cn("Frame", { Position=UDim2.fromOffset(8,66), Size=UDim2.new(1,-16,0,1) }, klPanel)
-       rg(d, "BackgroundColor3", "divider"); rg(d, "BackgroundTransparency", "dividerT") end
-
-    local klScroll = cn("ScrollingFrame", {
-        Position = UDim2.fromOffset(6, 72),
-        Size = UDim2.new(1, -12, 1, -104),
-        BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 3, ZIndex = 2,
-        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    }, klPanel)
-    rg(klScroll, "ScrollBarImageColor3", "sub")
-    cn("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, klScroll)
-
-    local klCount = OV.lbl(klPanel, 10, "sub", nil, {
-        Position = UDim2.new(0, 10, 1, -26),
-        Text = "0 в списке",
-        Size = UDim2.new(1, -80, 0, 18),
-        AutomaticSize = Enum.AutomaticSize.None,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    })
-    local klClear = cn("TextButton", {
-        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -6),
-        Size = UDim2.fromOffset(66, 20), ZIndex = 2, AutoButtonColor = false,
-    }, klPanel)
-    cc(klClear, 6); rg(klClear, "BackgroundColor3", "ctrl"); klClear.BackgroundTransparency = 0
-    local klClearLbl = cn("TextLabel", { BackgroundTransparency=1, Size=UDim2.fromScale(1,1), Text="Clear All", TextSize=10, ZIndex=3 }, klClear)
-    tf(klClearLbl); rg(klClearLbl, "TextColor3", "sub")
-    track(klClear.MouseEnter:Connect(function() ctx.tw(klClear, { BackgroundTransparency = 0.5 }, 0.1) end))
-    track(klClear.MouseLeave:Connect(function() ctx.tw(klClear, { BackgroundTransparency = 0 }, 0.1) end))
-
-    local function klRefresh()
-        for _, c in ipairs(klScroll:GetChildren()) do
-            if c:IsA("Frame") then c:Destroy() end
-        end
-        local n = 0
-        for pName in pairs(tbKillList) do
-            n += 1
-            local row = cn("Frame", { Size=UDim2.new(1,-4,0,26), LayoutOrder=n, ZIndex=3 }, klScroll)
-            cc(row, 7); rg(row, "BackgroundColor3", "row"); rg(row, "BackgroundTransparency", "rowT")
-            local nm = cn("TextLabel", { BackgroundTransparency=1, Position=UDim2.fromOffset(8,0),
-                Size=UDim2.new(1,-36,1,0), TextSize=10, ZIndex=4,
-                TextXAlignment=Enum.TextXAlignment.Left, TextTruncate=Enum.TextTruncate.AtEnd }, row)
-            tf(nm); nm.Text = pName; rg(nm, "TextColor3", "purple")
-            local xBtn = cn("TextButton", {
-                AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-4,0.5,0),
-                Size=UDim2.fromOffset(24,20), ZIndex=4, AutoButtonColor=false, Text="×", TextSize=14,
-            }, row)
-            cc(xBtn, 5); rg(xBtn, "BackgroundColor3", "ctrl"); xBtn.BackgroundTransparency = 0
-            rg(xBtn, "TextColor3", "sub")
-            local captured = pName
-            track(xBtn.MouseButton1Click:Connect(function() tbKillList[captured]=nil; klRefresh() end))
-        end
-        klCount.Text = n .. " в списке"
-    end
-
-    local function klAdd2(name)
-        name = name:match("^%s*(.-)%s*$")
-        if name == "" then return end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name:lower() == name:lower() or p.DisplayName:lower() == name:lower() then
-                name = p.Name; break
-            end
-        end
-        tbKillList[name] = true; klRefresh()
-    end
-
-    track(klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end))
-    track(klClear.MouseButton1Click:Connect(function()
-        for k in pairs(tbKillList) do tbKillList[k] = nil end
-        klRefresh()
     end))
 
     -- auto-add killer: ZHD doesn't fire CharacterAdded on death,
@@ -1192,19 +970,12 @@ local function features(ctx)
             -- respawned (health restored)
             tbDead = false
             if tbKillerSnap then
-                tbKillList[tbKillerSnap.Name] = true
-                klRefresh()
+                if STATUS then STATUS.set(tbKillerSnap, "enemy") end
                 tbKillerSnap = nil
             end
         end
 
         tbLastHp = hp
-    end))
-
-    track(RunService.Heartbeat:Connect(function()
-        if __ZHD_DEAD[1] then return end
-        klPanel.Visible = tbShowList()
-        OV.at(klDragW, 320, 220)
     end))
 
     local function tbGetTarget()
@@ -1215,8 +986,7 @@ local function features(ctx)
         local p = Players:GetPlayerFromCharacter(char)
         if not p or p == lp then return nil end
         if tbPriorityOnly() then
-            if next(tbKillList) == nil then return nil end
-            if not tbKillList[p.Name] then return nil end
+            if not STATUS or STATUS.get(p) ~= "enemy" then return nil end
         end
         if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -1322,7 +1092,7 @@ local steps = {
 }
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "zhd", pages = PAGES, features = features,
-        defaults = { ["Overlay/Pos/AimViewer"] = "", ["Overlay/Pos/Kill List"] = "" }
+        defaults = {}
     })
 end
 
