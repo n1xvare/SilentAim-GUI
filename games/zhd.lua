@@ -1187,7 +1187,10 @@ local function features(ctx)
     end
 
     klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end)
-    klClear.MouseButton1Click:Connect(function() tbKillList={}; klRefresh() end)
+    klClear.MouseButton1Click:Connect(function()
+        for k in pairs(tbKillList) do tbKillList[k] = nil end
+        klRefresh()
+    end)
 
     -- auto-add killer: track nearest enemy on damage, add on respawn
     local tbProbableKiller = nil
@@ -1237,7 +1240,9 @@ local function features(ctx)
         if not char then return nil end
         local p = Players:GetPlayerFromCharacter(char)
         if not p or p == lp then return nil end
-        if tbPriorityOnly() and next(tbKillList) ~= nil and not tbKillList[p.Name] then return nil end
+        if tbPriorityOnly() then
+            if next(tbKillList) ~= nil and not tbKillList[p.Name] then return nil end
+        end
         if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
         local hum = char:FindFirstChildOfClass("Humanoid")
         if tbKoCheck() and hum then
