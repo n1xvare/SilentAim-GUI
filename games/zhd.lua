@@ -422,63 +422,47 @@ local function features(ctx)
         local method = getnamecallmethod()
         if method == "FireServer" and not checkcaller() then
             local args = table.pack(...)
+            -- detect MousePos remote (string + Vector3)
             if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
                 mouse_remote = self; mouse_arg = args[1]
                 warn("[SA] MousePos remote:", self.Name, "/", args[1])
             end
-            if enabled() and targeting and saMethod() == "ShootGun" then
-                -- resolve tp_part safely (guard against destroyed character)
-                local tp_part = nil
-                local tp_pos  = target_pos
-                local tp_norm = Vector3.new(0, 1, 0)
-                local ok = pcall(function()
-                    local tc = target_char
-                    if not (tc and tc.Parent) then return end
-                    local tp = target_part
-                    if not (tp and tp:IsA("BasePart") and tp.Parent) then
-                        tp = tc:FindFirstChild("HumanoidRootPart")
-                            or tc:FindFirstChild("Head")
-                            or tc:FindFirstChildWhichIsA("BasePart")
-                    end
-                    if tp and tp.Parent then
-                        tp_part = tp
-                        tp_pos  = tp.Position
-                    end
-                end)
-
-                if args[1] == "ShootGun" and type(args[4]) == "table" then
-                    if ok then
+            if enabled() and targeting then
+                -- MousePos method: fire mouse remote on gun Activated (handled in connectGun)
+                -- ShootGun method: redirect aim position, spam remote for rapid fire
+                if saMethod() == "ShootGun" then
+                    -- shotgun table variant
+                    if args[1] == "ShootGun" and type(args[4]) == "table" then
                         for _, b in ipairs(args[4]) do
                             if type(b) == "table" then
-                                b.AimPosition    = tp_pos
-                                b.RawAimPosition = tp_pos
-                                b.Result1        = tp_pos
-                                b.Result2        = tp_part
-                                b.Result3        = tp_norm
-                                b.AimLockPart    = tp_part
+                                b.AimPosition    = target_pos
+                                b.RawAimPosition = target_pos
+                                b.AimLockPart    = target_part
                             end
                         end
+                        if rapidfire() then
+                            for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        end
+                        return old_nc(self, table.unpack(args, 1, args.n))
                     end
-                    if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                    -- revolver / single-shot variant
+                    if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
+                        args[5] = target_pos
+                        if target_part then args[6] = target_part; args[7] = Vector3.new(0,1,0) end
+                        if rapidfire() then
+                            for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        end
+                        return old_nc(self, table.unpack(args, 1, args.n))
                     end
-                    return old_nc(self, table.unpack(args, 1, args.n))
-                end
-
-                if args[1] == "ShootGun" and typeof(args[5]) == "Vector3" then
-                    if ok then args[5] = tp_pos; args[6] = tp_part; args[7] = tp_norm end
-                    if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                    -- backdoor remote
+                    if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
+                        args[5] = target_pos
+                        if target_part then args[6] = target_part; args[7] = Vector3.new(0,1,0) end
+                        if rapidfire() then
+                            for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
+                        end
+                        return old_nc(self, table.unpack(args, 1, args.n))
                     end
-                    return old_nc(self, table.unpack(args, 1, args.n))
-                end
-
-                if args[1] == "backdoor" and typeof(args[5]) == "Vector3" then
-                    if ok then args[5] = tp_pos; args[6] = tp_part; args[7] = tp_norm end
-                    if rapidfire() then
-                        for i = 1, extraShots() do old_nc(self, table.unpack(args, 1, args.n)) end
-                    end
-                    return old_nc(self, table.unpack(args, 1, args.n))
                 end
             end
         end
