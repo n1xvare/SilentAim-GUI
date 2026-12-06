@@ -497,8 +497,7 @@ local function features(ctx)
                 for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
-        end
-            -- damage mult only (no rapid fire, no SA)
+            -- damage mult only (no rapid fire, no SA target)
             if (isShootGun or isBackdoor) and dmgMult() > 1 then
                 applyDmg()
                 return old_nc(self, table.unpack(args, 1, args.n))
