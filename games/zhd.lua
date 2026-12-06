@@ -1,4 +1,8 @@
 local ENV = (getgenv and getgenv()) or _G
+-- kill previous instance heartbeats on re-exec
+if ENV.__ZHD_DEAD then ENV.__ZHD_DEAD[1] = true end
+local __ZHD_DEAD = {false}
+ENV.__ZHD_DEAD = __ZHD_DEAD
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
@@ -342,6 +346,7 @@ local function features(ctx)
     end)
 
     track(RunService.RenderStepped:Connect(function()
+        if __ZHD_DEAD[1] then return end
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
         local showCircle = enabled() and showFov()
@@ -528,6 +533,7 @@ local function features(ctx)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 then afDown = false end
     end))
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         if not autoFire() or not afDown then return end
         local now = tick()
         if now - afLastFire < afDelay() then return end
@@ -707,6 +713,7 @@ local function features(ctx)
     end
 
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         local anyESP = espBox() or espName() or espHealth() or espDist() or espTracers()
         for pName, obj in pairs(espObjs) do
             if not Players:FindFirstChild(pName) then removeESPObj(obj); espObjs[pName]=nil end
@@ -977,6 +984,7 @@ local function features(ctx)
     end)
 
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         panel.Visible = avEnabled()
     end))
 
@@ -991,6 +999,7 @@ local function features(ctx)
     local selfTracer, targetTracer = nil, nil
 
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         if selfTracer   then selfTracer:Destroy();   selfTracer   = nil end
         if targetTracer then targetTracer:Destroy(); targetTracer = nil end
         if not avEnabled() then return end
@@ -1063,6 +1072,7 @@ local function features(ctx)
         tbFovCircle.Transparency = 0.35
     end)
     track(RunService.RenderStepped:Connect(function()
+        if __ZHD_DEAD[1] then return end
         if not tbFovCircle then return end
         if tbEnabled() and tbMagnetic() then
             tbFovCircle.Position = UserInputService:GetMouseLocation()
@@ -1200,6 +1210,7 @@ local function features(ctx)
     local tbKillerSnap   = nil -- Player instance
 
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         if not tbKillTrack() then return end
         local char = lp.Character
         if not char then return end
@@ -1238,7 +1249,7 @@ local function features(ctx)
         tbLastHp = hp
     end))
 
-    track(RunService.Heartbeat:Connect(function() klPanel.Visible = tbShowList() end))
+    track(RunService.Heartbeat:Connect(function() if __ZHD_DEAD[1] then return end; klPanel.Visible = tbShowList() end))
     track({ Disconnect = function() pcall(function() klGui:Destroy() end) end })
 
     local function tbGetTarget()
@@ -1309,15 +1320,12 @@ local function features(ctx)
     end
 
     track(RunService.Heartbeat:Connect(function()
+        if __ZHD_DEAD[1] then return end
         if not tbEnabled() then return end
         if tbMode() == "Hold" and not tbKeyHeld then return end
         local now = tick()
         local delay = tbDelay()
         if now - tbLastFire < delay then return end
-        -- DEBUG
-        if tick() % 3 < 0.02 then
-            warn("[PO]", tostring(Values[TB.."Priority Only"]), "listSize=", (function() local n=0; for _ in pairs(tbKillList) do n=n+1 end; return n end)())
-        end
         if not tbGetTarget() then return end
         local tool = tbGetTool()
         if not tool then return end
