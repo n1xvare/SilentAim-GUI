@@ -48,6 +48,9 @@ local PAGES = {
             T("Wall Check",          false),
             T("Tool Check",          false),
             T("Magnetic FOV",        false),
+            T("Kill Tracking",       false),
+            T("Priority Only",       false),
+            T("Show Kill List",      false),
         }, right = {
             K("Triggerbot Key", "Z"),
             S("Delay (ms)",      100, 0, 1000, "ms"),
@@ -1038,11 +1041,15 @@ local function features(ctx)
     local function tbMode()       return Values[TB .. "Trigger Mode"] or "Toggle" end
     local function tbToolChk()    return Values[TB .. "Tool Check"] end
     local function tbAllowedWpn() return Values[TB .. "Allowed Weapon"] or "Any" end
-    local function tbMagnetic()   return Values[TB .. "Magnetic FOV"] end
-    local function tbMagRadius()  return Values[TB .. "Magnetic Radius"] or 100 end
+    local function tbMagnetic()      return Values[TB .. "Magnetic FOV"] end
+    local function tbMagRadius()     return Values[TB .. "Magnetic Radius"] or 100 end
+    local function tbKillTrack()     return Values[TB .. "Kill Tracking"] end
+    local function tbPriorityOnly()  return Values[TB .. "Priority Only"] end
+    local function tbShowList()      return Values[TB .. "Show Kill List"] end
 
     local tbLastFire = 0
     local tbKeyHeld  = false
+    local tbKillList = {} -- {[playerName] = true}
 
     -- magnetic FOV circle
     local tbFovCircle
@@ -1066,6 +1073,148 @@ local function features(ctx)
         end
     end))
 
+    -- ── Kill List panel ───────────────────────────────────────────────────────
+    local klGui
+    pcall(function()
+        klGui = Instance.new("ScreenGui")
+        klGui.Name = "KillListGui"; klGui.ResetOnSpawn = false
+        klGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        klGui.Parent = typeof(gethui) == "function" and gethui() or game:GetService("CoreGui")
+    end)
+    if not klGui or not klGui.Parent then
+        klGui = Instance.new("ScreenGui")
+        klGui.Name = "KillListGui"; klGui.ResetOnSpawn = false
+        klGui.Parent = lp:WaitForChild("PlayerGui")
+    end
+
+    local function kl_f(props, par) local f=Instance.new("Frame");     for k,v in pairs(props) do f[k]=v end; f.Parent=par; return f end
+    local function kl_l(props, par) local l=Instance.new("TextLabel"); for k,v in pairs(props) do l[k]=v end; l.Parent=par; return l end
+    local function kl_b(props, par) local b=Instance.new("TextButton");for k,v in pairs(props) do b[k]=v end; b.Parent=par; return b end
+    local function kl_r(r, par)     local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r); c.Parent=par end
+    local function kl_s(col, t, par)local s=Instance.new("UIStroke"); s.Color=col; s.Thickness=t; s.Parent=par end
+
+    local klPanel = kl_f({ Size=UDim2.new(0,240,0,300), Position=UDim2.new(0,320,0,220),
+        BackgroundColor3=Color3.fromRGB(13,13,17), BorderSizePixel=0, Active=true, Visible=false }, klGui)
+    kl_r(10, klPanel); kl_s(Color3.fromRGB(50,50,65), 1, klPanel)
+
+    local klBar = kl_f({ Size=UDim2.new(1,0,0,28), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klPanel)
+    kl_r(10, klBar)
+    kl_f({ Size=UDim2.new(1,0,0,10), Position=UDim2.new(0,0,1,-10), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klBar)
+    kl_l({ Size=UDim2.new(1,-10,1,0), Position=UDim2.new(0,10,0,0), BackgroundTransparency=1, Text="KILL LIST",
+        TextColor3=Color3.fromRGB(220,80,80), TextSize=11, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left }, klBar)
+
+    do  -- drag
+        local drag, ds, dp = false, nil, nil
+        klBar.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag=true; ds=inp.Position; dp=klPanel.Position end
+        end)
+        klBar.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 then drag=false end
+        end)
+        UserInputService.InputChanged:Connect(function(inp)
+            if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then
+                local d=inp.Position-ds
+                klPanel.Position=UDim2.new(dp.X.Scale,dp.X.Offset+d.X,dp.Y.Scale,dp.Y.Offset+d.Y)
+            end
+        end)
+    end
+
+    local klInput = Instance.new("TextBox")
+    klInput.Size=UDim2.new(1,-58,0,24); klInput.Position=UDim2.new(0,8,0,36)
+    klInput.BackgroundColor3=Color3.fromRGB(21,21,29); klInput.Text=""
+    klInput.PlaceholderText="ник игрока..."; klInput.PlaceholderColor3=Color3.fromRGB(80,80,100)
+    klInput.TextColor3=Color3.fromRGB(210,210,232); klInput.TextSize=12; klInput.Font=Enum.Font.Gotham
+    klInput.BorderSizePixel=0; klInput.ClearTextOnFocus=false; klInput.Parent=klPanel
+    kl_r(6, klInput); kl_s(Color3.fromRGB(40,40,55), 1, klInput)
+    local klPad=Instance.new("UIPadding"); klPad.PaddingLeft=UDim.new(0,6); klPad.Parent=klInput
+
+    local klAdd = kl_b({ Size=UDim2.new(0,44,0,24), Position=UDim2.new(1,-52,0,36),
+        BackgroundColor3=Color3.fromRGB(50,120,220), Text="+", TextColor3=Color3.white,
+        TextSize=16, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, klPanel)
+    kl_r(6, klAdd)
+
+    kl_f({ Size=UDim2.new(1,-16,0,1), Position=UDim2.new(0,8,0,68),
+        BackgroundColor3=Color3.fromRGB(40,40,55), BorderSizePixel=0 }, klPanel)
+
+    local klScroll = Instance.new("ScrollingFrame")
+    klScroll.Size=UDim2.new(1,-12,1,-108); klScroll.Position=UDim2.new(0,6,0,74)
+    klScroll.BackgroundTransparency=1; klScroll.BorderSizePixel=0
+    klScroll.ScrollBarThickness=4; klScroll.ScrollBarImageColor3=Color3.fromRGB(80,80,100)
+    klScroll.CanvasSize=UDim2.new(0,0,0,0); klScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    klScroll.Parent=klPanel
+    local klLayout=Instance.new("UIListLayout"); klLayout.SortOrder=Enum.SortOrder.LayoutOrder
+    klLayout.Padding=UDim.new(0,4); klLayout.Parent=klScroll
+
+    local klCount = kl_l({ Size=UDim2.new(1,-80,0,22), Position=UDim2.new(0,8,1,-28),
+        BackgroundTransparency=1, Text="0 в списке", TextColor3=Color3.fromRGB(115,115,150),
+        TextSize=10, Font=Enum.Font.Gotham, TextXAlignment=Enum.TextXAlignment.Left }, klPanel)
+    local klClear = kl_b({ Size=UDim2.new(0,66,0,22), Position=UDim2.new(1,-74,1,-27),
+        BackgroundColor3=Color3.fromRGB(120,30,30), Text="Clear All", TextColor3=Color3.white,
+        TextSize=10, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, klPanel)
+    kl_r(6, klClear)
+
+    local function klRefresh()
+        for _, c in ipairs(klScroll:GetChildren()) do
+            if c:IsA("Frame") then c:Destroy() end
+        end
+        local n = 0
+        for pName in pairs(tbKillList) do
+            n += 1
+            local row = kl_f({ Size=UDim2.new(1,0,0,26), BackgroundColor3=Color3.fromRGB(21,21,29), BorderSizePixel=0 }, klScroll)
+            kl_r(6, row)
+            kl_l({ Size=UDim2.new(1,-34,1,0), Position=UDim2.new(0,8,0,0), BackgroundTransparency=1,
+                Text=pName, TextColor3=Color3.fromRGB(220,80,80), TextSize=11,
+                Font=Enum.Font.Gotham, TextXAlignment=Enum.TextXAlignment.Left }, row)
+            local xBtn = kl_b({ Size=UDim2.new(0,24,0,20), Position=UDim2.new(1,-28,0,3),
+                BackgroundColor3=Color3.fromRGB(100,25,25), Text="X", TextColor3=Color3.white,
+                TextSize=10, Font=Enum.Font.GothamBold, BorderSizePixel=0 }, row)
+            kl_r(4, xBtn)
+            local captured = pName
+            xBtn.MouseButton1Click:Connect(function() tbKillList[captured]=nil; klRefresh() end)
+        end
+        klCount.Text = n .. " в списке"
+    end
+
+    local function klAdd2(name)
+        name = name:match("^%s*(.-)%s*$")
+        if name == "" then return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Name:lower() == name:lower() or p.DisplayName:lower() == name:lower() then
+                name = p.Name; break
+            end
+        end
+        tbKillList[name] = true; klRefresh()
+    end
+
+    klAdd.MouseButton1Click:Connect(function() klAdd2(klInput.Text); klInput.Text="" end)
+    klClear.MouseButton1Click:Connect(function() tbKillList={}; klRefresh() end)
+
+    -- auto-add killer on death (nearest enemy heuristic)
+    local function klHookChar(char)
+        local hum = char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+        hum.Died:Connect(function()
+            if not tbKillTrack() then return end
+            local myRoot = char:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+            local best, bd = nil, math.huge
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p == lp then continue end
+                local pc = p.Character
+                local pr = pc and pc:FindFirstChild("HumanoidRootPart")
+                if not pr then continue end
+                local d = (myRoot.Position - pr.Position).Magnitude
+                if d < bd then best=p; bd=d end
+            end
+            if best and bd < 200 then tbKillList[best.Name]=true; klRefresh() end
+        end)
+    end
+    local c0kl = lp.Character; if c0kl then task.spawn(klHookChar, c0kl) end
+    track(lp.CharacterAdded:Connect(function(char) task.spawn(klHookChar, char) end))
+
+    track(RunService.Heartbeat:Connect(function() klPanel.Visible = tbShowList() end))
+    track({ Disconnect = function() pcall(function() klGui:Destroy() end) end })
+
     local function tbGetTarget()
         local t = mouse2.Target
         if not t then return nil end
@@ -1073,6 +1222,7 @@ local function features(ctx)
         if not char then return nil end
         local p = Players:GetPlayerFromCharacter(char)
         if not p or p == lp then return nil end
+        if tbPriorityOnly() and next(tbKillList) ~= nil and not tbKillList[p.Name] then return nil end
         if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
         local hum = char:FindFirstChildOfClass("Humanoid")
         if tbKoCheck() and hum then
