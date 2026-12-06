@@ -25,9 +25,10 @@ local PAGES = {
         }},
         { name = "Damage", id = "DMG", left = {
             T("Rapid Fire", false),
-            S("Damage Mult", 1, 1, 10, "x"),
+            T("Damage Boost", false),
         }, right = {
             S("Extra Shots", 5, 1, 20, "x"),
+            S("Damage Mult", 2, 2, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
@@ -104,7 +105,8 @@ local function features(ctx)
         end
         return base
     end
-    local function dmgMult()    return Values[DM .. "Damage Mult"] or 1 end
+    local function dmgBoost()   return Values[DM .. "Damage Boost"] end
+    local function dmgMult()    return dmgBoost() and (Values[DM .. "Damage Mult"] or 2) or 1 end
     local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
 
     -- migrate stale SA Method value from old config (old Cyrillic strings)
