@@ -15,7 +15,7 @@ local PAGES = {
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
         }, right = {
-            D("SA Method", "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun", { "РџРѕРґСЃС‚Р°РІРєР° MousePos", "РњР°РЅРёРїСѓР»СЏС†РёСЏ ShootGun" }),
+            D("SA Method", "ShootGun", { "MousePos", "ShootGun" }),
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
