@@ -235,11 +235,14 @@ local function features(ctx)
         return true
     end
 
-    -- FOV check against mouse position
+    -- FOV check: proxMouse=true → closest to crosshair; false → closest to local player physically
     local function getTarget()
         if gunchk() and not lpHasGun() then return nil end
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
+        local lpChar   = lp.Character
+        local lpRoot   = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
+        local byMouse  = proxMouse()
         local best, bd = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p == lp then continue end
@@ -251,10 +254,28 @@ local function features(ctx)
             if crewchk()   and sameCrew(p)   then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
             if not part then continue end
-            local sc, on = cam:WorldToViewportPoint(part.Position)
-            if not on then continue end
-            local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
-            if d < fov() and d < bd then best = p; bd = d end
+            if byMouse then
+                -- proximity to mouse cursor (screen-space)
+                local sc, on = cam:WorldToViewportPoint(part.Position)
+                if not on then continue end
+                local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
+                if d < fov() and d < bd then
+                    -- also check on-screen (Z>0)
+                    if sc.Z > 0 then best = p; bd = d end
+                end
+            else
+                -- proximity to local player (world-space) — still must be within FOV on screen
+                local sc, on = cam:WorldToViewportPoint(part.Position)
+                if not on or sc.Z <= 0 then continue end
+                local screenD = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
+                if screenD >= fov() then continue end
+                if lpRoot then
+                    local wd = (part.Position - lpRoot.Position).Magnitude
+                    if wd < bd then best = p; bd = wd end
+                else
+                    if screenD < bd then best = p; bd = screenD end
+                end
+            end
         end
         if best and wallchk() and best.Character and wallBlocked(best.Character) then best = nil end
         return best
