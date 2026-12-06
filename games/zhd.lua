@@ -44,6 +44,7 @@ local PAGES = {
         { name = "AimViewer", id = "AV", left = {
             T("AimViewer Enabled", true),
             K("AimViewer Key", "RightControl"),
+            { t = "input", l = "Watch Target", ph = "player name..." },
         }, right = {} },
         { name = "Triggerbot", id = "TB", left = {
             T("Triggerbot Enabled", false),
@@ -864,27 +865,24 @@ local function features(ctx)
         end
 
         do
-            local cam      = workspace.CurrentCamera
-            local mousePos = UserInputService:GetMouseLocation()
-            local best, bd = nil, math.huge
-            for _, tp in ipairs(Players:GetPlayers()) do
-                if tp == lp then continue end
-                local tc = tp.Character
-                if not isAlive(tc) then continue end
-                local part = tc and (tc:FindFirstChild("Head") or tc:FindFirstChild("HumanoidRootPart"))
-                if not part then continue end
-                local sc, on = cam:WorldToViewportPoint(part.Position)
-                if not on or sc.Z <= 0 then continue end
-                local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
-                if d < bd then best = tp; bd = d end
-            end
-            if best and best.Character then
-                local hum2 = best.Character:FindFirstChildOfClass("Humanoid")
-                if hum2 and hum2.Health > 0 then
-                    local handle2 = getHandle(best.Character)
-                    local aim2    = getAimPos(best.Character, false)
-                    if handle2 and aim2 then
-                        targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+            local avName = (Values[AV .. "Watch Target"] or ""):match("^%s*(.-)%s*$")
+            if avName ~= "" then
+                local low = avName:lower()
+                for _, tp in ipairs(Players:GetPlayers()) do
+                    if tp == lp then continue end
+                    if tp.Name:lower() == low or tp.DisplayName:lower() == low
+                    or tp.Name:lower():find(low, 1, true) then
+                        if tp.Character then
+                            local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
+                            if hum2 and hum2.Health > 0 then
+                                local handle2 = getHandle(tp.Character)
+                                local aim2    = getAimPos(tp.Character, false)
+                                if handle2 and aim2 then
+                                    targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
+                                end
+                            end
+                        end
+                        break
                     end
                 end
             end
