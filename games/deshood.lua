@@ -210,7 +210,7 @@ local function features(ctx)
     local just_fired   = false
     local snapshot_pos  = Vector3.zero
     local function fireShot()
-        if not targeting then return end
+        if target_pos == Vector3.zero then return end
         snapshot_pos = target_pos
         just_fired   = true
         task.delay(0.5, function() just_fired = false; snapshot_pos = Vector3.zero end)
@@ -421,7 +421,7 @@ local function features(ctx)
                 end
             end
         end
-        targeting = false; target_char = nil
+        targeting = false; target_char = nil; target_pos = Vector3.zero; target_part = nil
         if circle then circle.Color = fovColor() end
     end))
 
@@ -505,20 +505,6 @@ local function features(ctx)
         local isShootGun = args[1] == "ShootGun"
         local isBackdoor = args[1] == "backdoor"
         if enabled() and targeting and saMethod() == "ShootGun" then
-            -- wall check from HRP at shot time (camera-based wallBlocked is insufficient)
-            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            if myRoot then
-                local wParams = RaycastParams.new()
-                wParams.FilterType = Enum.RaycastFilterType.Exclude
-                local wChars = {}
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p.Character then wChars[#wChars+1] = p.Character end
-                end
-                wParams.FilterDescendantsInstances = wChars
-                if workspace:Raycast(myRoot.Position, target_pos - myRoot.Position, wParams) then
-                    return old_nc(self, table.unpack(args, 1, args.n))
-                end
-            end
             local origin = workspace.CurrentCamera.CFrame.Position
             local dir    = (target_pos - origin).Unit
 
