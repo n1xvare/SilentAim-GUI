@@ -409,7 +409,7 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
-        if not (enabled() and targeting and cluster()) then return end
+        if not (enabled() and targeting) then return end
         local att0 = obj.Attachment0; local att1 = obj.Attachment1
         if not (att0 and att1 and att0.Parent and att1.Parent) then return end
         local myChar = lp.Character
