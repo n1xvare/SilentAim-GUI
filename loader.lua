@@ -119,7 +119,7 @@ do
     end
 end
 
-local ok, src = pcall(function() return game:HttpGet(BASE .. game_.script .. "?t=" .. os.time()) end)   -- ?t= skips the CDN cache
+local ok, src = pcall(function() return game:HttpGet(BASE .. game_.script .. "?t=" .. os.time() .. "&r=" .. math.random(1, 2147483647)) end)   -- ?t=+rand busts both CDN and executor-level cache
 if not ok or type(src) ~= "string" or #src < 50 then
     return notify("could not download " .. game_.script .. ": " .. tostring(src))
 end
