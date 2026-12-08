@@ -1113,12 +1113,15 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
+local LAST_UPDATE = "08.12.2025"
+
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
     { "Checking executor", function()
         return "Executor: " .. table.concat({ identifyexecutor and identifyexecutor() or "unknown" }, " ")
     end, 0.5 },
-    { "Preparing interface...", nil, 0.4 },
+    { "Last update: " .. LAST_UPDATE, nil, 0.4 },
+    { "Preparing interface...", nil, 0.3 },
 }
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
