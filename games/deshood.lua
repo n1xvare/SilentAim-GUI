@@ -409,9 +409,10 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if obj:IsA("Beam") then
-            warn("[BEAM]", obj.Parent and obj.Parent.Name or "?", "|", obj.Name)
+            local pn = obj.Parent and obj.Parent.Name or "nil"
+            warn(string.format("[BEAM] parent=%q name=%q en=%s tgt=%s", pn, obj.Name, tostring(enabled()), tostring(targeting)))
         end
-        if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
+        if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
         -- always snapshot and defer — gate moved inside so we get logs regardless of SA state
         local snapEnabled   = enabled()
         local snapTargeting = targeting
