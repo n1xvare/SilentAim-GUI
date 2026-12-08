@@ -418,17 +418,21 @@ local function features(ctx)
         local snapMouseHit = mouse2.Hit.Position
         local snapCamFwd   = workspace.CurrentCamera.CFrame.LookVector
         task.defer(function()
-            if not obj.Parent then return end
+            if not obj.Parent then warn("[BD] beam gone"); return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
-            if not (att0 and att1 and att0.Parent and att1.Parent) then return end
+            if not (att0 and att1 and att0.Parent and att1.Parent) then
+                warn("[BD] att nil att0=",att0~=nil,"att1=",att1~=nil); return
+            end
             local myChar = lp.Character
             if myChar then
                 local myRoot = myChar:FindFirstChild("HumanoidRootPart")
                 if myRoot then
                     local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
-                    if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
+                    local dist = (muzzleWP - myRoot.Position).Magnitude
+                    if dist > 20 then warn("[BD] muzzle too far", dist); return end
                 end
             end
+            warn("[BD] redirecting")
             local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
             local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
             local targVec  = snapTarget - muzzleWP
