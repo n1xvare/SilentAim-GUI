@@ -207,6 +207,9 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
+    local beamTarget = Vector3.zero
+    local beamPart   = nil
+    local beamActive = false
 
     local function isAlive(char)
         local h = char and char:FindFirstChildOfClass("Humanoid")
@@ -408,36 +411,22 @@ local function features(ctx)
     -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     track(workspace.DescendantAdded:Connect(function(obj)
-        if obj:IsA("Beam") then
-            local pn = obj.Parent and obj.Parent.Name or "nil"
-            warn(string.format("[BEAM] parent=%q name=%q en=%s tgt=%s", pn, obj.Name, tostring(enabled()), tostring(targeting)))
-        end
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        -- always snapshot and defer — gate moved inside so we get logs regardless of SA state
-        local snapEnabled   = enabled()
-        local snapTargeting = targeting
-        local snapTarget    = target_pos
-        local snapMouseHit  = mouse2.Hit.Position
-        local snapCamFwd    = workspace.CurrentCamera.CFrame.LookVector
-        warn("[BD] snap en=", snapEnabled, "tgt=", snapTargeting)
+        if not (enabled() and beamActive) then return end
+        local snapTarget = beamTarget
+        local snapPart   = beamPart
+        if snapTarget == Vector3.zero then return end
+        local snapMouseHit = mouse2.Hit.Position
+        local snapCamFwd   = workspace.CurrentCamera.CFrame.LookVector
         task.defer(function()
-            warn("[BD] defer alive=", obj.Parent ~= nil, "en=", snapEnabled, "tgt=", snapTargeting)
-            if not (snapEnabled and snapTargeting) then return end
-            if not obj.Parent then warn("[BD] beam gone"); return end
+            if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
-            if not (att0 and att1 and att0.Parent and att1.Parent) then
-                warn("[BD] att nil att0=",att0~=nil,"att1=",att1~=nil); return
-            end
+            if not (att0 and att1 and att0.Parent and att1.Parent) then return end
             local myChar = lp.Character
-            if myChar then
-                local myRoot = myChar:FindFirstChild("HumanoidRootPart")
-                if myRoot then
-                    local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
-                    local dist = (muzzleWP - myRoot.Position).Magnitude
-                    if dist > 20 then warn("[BD] muzzle too far dist=", dist); return end
-                end
-            end
-            warn("[BD] redirecting")
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+            local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
+            if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
             local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
             local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
             local targVec  = snapTarget - muzzleWP
@@ -531,6 +520,8 @@ local function features(ctx)
 
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
+                beamTarget = target_pos; beamPart = target_part; beamActive = true
+                task.defer(function() task.defer(function() beamActive = false end) end)
                 if cluster() then
                     -- Cluster Pellets ON: all pellets stacked on one point
                     for i in ipairs(args[4]) do redirectPellet(args[4], i) end
@@ -576,6 +567,8 @@ local function features(ctx)
             end
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
+                beamTarget = target_pos; beamPart = target_part; beamActive = true
+                task.defer(function() task.defer(function() beamActive = false end) end)
                 args[4] = target_pos
                 for i in ipairs(args[5]) do redirectPellet(args[5], i) end
                 local mult = dmgMult()
@@ -587,6 +580,8 @@ local function features(ctx)
             end
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
+                beamTarget = target_pos; beamPart = target_part; beamActive = true
+                task.defer(function() task.defer(function() beamActive = false end) end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
@@ -596,6 +591,8 @@ local function features(ctx)
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
             if isBackdoor and typeof(args[5]) == "Vector3" then
+                beamTarget = target_pos; beamPart = target_part; beamActive = true
+                task.defer(function() task.defer(function() beamActive = false end) end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
