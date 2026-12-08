@@ -492,6 +492,11 @@ local function features(ctx)
         end
         local isShootGun = args[1] == "ShootGun"
         local isBackdoor = args[1] == "backdoor"
+        if isShootGun or isBackdoor then
+            local dbg = {}
+            for i = 1, args.n do dbg[i] = string.format("[%d]%s", i, typeof(args[i])) end
+            warn("[SA DBG]", args[1], "| targeting=" .. tostring(enabled() and targeting), "|", table.concat(dbg, " "))
+        end
         if enabled() and targeting and saMethod() == "ShootGun" then
             local origin = workspace.CurrentCamera.CFrame.Position
             local dir    = (target_pos - origin).Unit
