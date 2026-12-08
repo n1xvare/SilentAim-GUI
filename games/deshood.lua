@@ -521,7 +521,7 @@ local function features(ctx)
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
                 beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.defer(function() task.defer(function() beamActive = false end) end)
+                task.delay(0.5, function() beamActive = false end)
                 if cluster() then
                     -- Cluster Pellets ON: all pellets stacked on one point
                     for i in ipairs(args[4]) do redirectPellet(args[4], i) end
@@ -568,7 +568,7 @@ local function features(ctx)
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
                 beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.defer(function() task.defer(function() beamActive = false end) end)
+                task.delay(0.5, function() beamActive = false end)
                 args[4] = target_pos
                 for i in ipairs(args[5]) do redirectPellet(args[5], i) end
                 local mult = dmgMult()
@@ -581,7 +581,7 @@ local function features(ctx)
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
                 beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.defer(function() task.defer(function() beamActive = false end) end)
+                task.delay(0.5, function() beamActive = false end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
@@ -592,7 +592,7 @@ local function features(ctx)
             end
             if isBackdoor and typeof(args[5]) == "Vector3" then
                 beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.defer(function() task.defer(function() beamActive = false end) end)
+                task.delay(0.5, function() beamActive = false end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
