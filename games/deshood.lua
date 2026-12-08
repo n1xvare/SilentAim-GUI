@@ -410,11 +410,10 @@ local function features(ctx)
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
         if not (enabled() and targeting) then return end
-        -- capture state RIGHT NOW before task.defer (mouse and target move between frames)
-        local snapTarget  = target_pos
+        -- snapshot everything NOW — mouse and target_pos change every frame
+        local snapTarget   = target_pos
         local snapMouseHit = mouse2.Hit.Position
-        local snapCamFwd  = workspace.CurrentCamera.CFrame.LookVector
-        -- defer one tick so the game finishes setting Attachment0/1
+        local snapCamFwd   = workspace.CurrentCamera.CFrame.LookVector
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
@@ -431,24 +430,21 @@ local function features(ctx)
             local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
             local targVec  = snapTarget - muzzleWP
             if targVec.Magnitude < 0.01 then return end
-            local targDist = targVec.Magnitude
             local targDir  = targVec.Unit
+            local targDist = targVec.Magnitude
             local centerVec = snapMouseHit - muzzleWP
             local centerDir = centerVec.Magnitude > 0.01 and centerVec.Unit or snapCamFwd
             local beamDir = att1WP - muzzleWP
             if beamDir.Magnitude < 0.01 then return end
-            beamDir = beamDir.Unit
             local rot   = CFrame.lookAt(Vector3.zero, targDir) * CFrame.lookAt(Vector3.zero, centerDir):Inverse()
-            local newWP = muzzleWP + (rot * beamDir) * targDist
-            -- always fetch current att1 from beam in heartbeat (game may swap the reference)
-            att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
-            local hbConn
-            hbConn = RunService.Heartbeat:Connect(function()
-                local curAtt1 = obj.Attachment1
-                if not (obj.Parent and curAtt1 and curAtt1.Parent) then hbConn:Disconnect(); return end
-                curAtt1.Position = curAtt1.Parent.CFrame:PointToObjectSpace(newWP)
-            end)
-            task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
+            local newWP = muzzleWP + (rot * beamDir.Unit) * targDist
+            -- swap beam.Attachment1 with our own static attachment anchored in Terrain
+            -- game scripts only hold a ref to the OLD att1; they can't override ours
+            local newAtt = Instance.new("Attachment")
+            newAtt.Parent = workspace.Terrain
+            newAtt.WorldPosition = newWP
+            obj.Attachment1 = newAtt
+            task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
         end)
     end))
 
@@ -498,11 +494,6 @@ local function features(ctx)
         end
         local isShootGun = args[1] == "ShootGun"
         local isBackdoor = args[1] == "backdoor"
-        if isShootGun or isBackdoor then
-            local dbg = {}
-            for i = 1, args.n do dbg[i] = string.format("[%d]%s", i, typeof(args[i])) end
-            warn("[SA DBG]", args[1], "| targeting=" .. tostring(enabled() and targeting), "|", table.concat(dbg, " "))
-        end
         if enabled() and targeting and saMethod() == "ShootGun" then
             local origin = workspace.CurrentCamera.CFrame.Position
             local dir    = (target_pos - origin).Unit
