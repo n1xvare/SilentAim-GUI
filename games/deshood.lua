@@ -207,14 +207,16 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
-    local just_fired   = false
+    local just_fired     = false
     local snapshot_pos  = Vector3.zero
+    local snapshot_fwd  = Vector3.zAxis
     local function fireShot()
         if target_pos == Vector3.zero then
             just_fired = false; snapshot_pos = Vector3.zero
             return
         end
         snapshot_pos = target_pos
+        snapshot_fwd = workspace.CurrentCamera.CFrame.LookVector
         just_fired   = true
         task.delay(0.5, function() just_fired = false; snapshot_pos = Vector3.zero end)
     end
@@ -341,12 +343,7 @@ local function features(ctx)
                 end
             end
         end
-        if best and best.Character then
-            local lpR = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            local bPart = best.Character:FindFirstChild("Head") or best.Character:FindFirstChild("HumanoidRootPart")
-            if lpR and bPart and (bPart.Position - lpR.Position).Magnitude > 300 then best = nil end
-        end
-        if best and best.Character and wallBlocked(best.Character) then best = nil end
+        if best and wallchk() and best.Character and wallBlocked(best.Character) then best = nil end
         return best
     end
 
@@ -435,6 +432,7 @@ local function features(ctx)
         if not (enabled() and just_fired) then return end
         if snapshot_pos == Vector3.zero then return end
         local snapTarget = snapshot_pos
+        local snapFwd    = snapshot_fwd
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
@@ -442,9 +440,17 @@ local function features(ctx)
             local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
             if not myRoot then return end
             if (att0.WorldPosition - myRoot.Position).Magnitude > 20 then return end
+            local muzzle  = att0.WorldPosition
+            local att1WP  = att1.WorldPosition
+            local targVec = snapTarget - muzzle
+            if targVec.Magnitude < 0.01 then return end
+            local beamDir = att1WP - muzzle
+            if beamDir.Magnitude < 0.01 then return end
+            local rot   = CFrame.lookAt(Vector3.zero, targVec.Unit) * CFrame.lookAt(Vector3.zero, snapFwd):Inverse()
+            local newWP = muzzle + (rot * beamDir.Unit) * targVec.Magnitude
             local newAtt = Instance.new("Attachment")
             newAtt.Parent = workspace.Terrain
-            newAtt.WorldPosition = snapTarget
+            newAtt.WorldPosition = newWP
             obj.Attachment1 = newAtt
             task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
         end)
