@@ -412,13 +412,16 @@ local function features(ctx)
             warn("[BEAM]", obj.Parent and obj.Parent.Name or "?", "|", obj.Name)
         end
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
-        warn("[BD] gate en=", enabled(), "tgt=", targeting)
-        if not (enabled() and targeting) then return end
-        -- snapshot everything NOW — mouse and target_pos change every frame
-        local snapTarget   = target_pos
-        local snapMouseHit = mouse2.Hit.Position
-        local snapCamFwd   = workspace.CurrentCamera.CFrame.LookVector
+        -- always snapshot and defer — gate moved inside so we get logs regardless of SA state
+        local snapEnabled   = enabled()
+        local snapTargeting = targeting
+        local snapTarget    = target_pos
+        local snapMouseHit  = mouse2.Hit.Position
+        local snapCamFwd    = workspace.CurrentCamera.CFrame.LookVector
+        warn("[BD] snap en=", snapEnabled, "tgt=", snapTargeting)
         task.defer(function()
+            warn("[BD] defer alive=", obj.Parent ~= nil, "en=", snapEnabled, "tgt=", snapTargeting)
+            if not (snapEnabled and snapTargeting) then return end
             if not obj.Parent then warn("[BD] beam gone"); return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
             if not (att0 and att1 and att0.Parent and att1.Parent) then
@@ -430,7 +433,7 @@ local function features(ctx)
                 if myRoot then
                     local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
                     local dist = (muzzleWP - myRoot.Position).Magnitude
-                    if dist > 20 then warn("[BD] muzzle too far", dist); return end
+                    if dist > 20 then warn("[BD] muzzle too far dist=", dist); return end
                 end
             end
             warn("[BD] redirecting")
