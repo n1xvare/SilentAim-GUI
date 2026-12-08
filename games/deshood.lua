@@ -207,6 +207,7 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
+    local singleBulletSA = false  -- true only for single-bullet guns (revolver/tactical)
 
     local function isAlive(char)
         local h = char and char:FindFirstChildOfClass("Humanoid")
@@ -409,7 +410,7 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
-        if not (enabled() and targeting) then return end
+        if not (enabled() and targeting and (cluster() or singleBulletSA)) then return end
         local att0 = obj.Attachment0; local att1 = obj.Attachment1
         if not (att0 and att1 and att0.Parent and att1.Parent) then return end
         local myChar = lp.Character
@@ -561,6 +562,7 @@ local function features(ctx)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                singleBulletSA = true; task.delay(0.15, function() singleBulletSA = false end)
                 if rapidfire() then
                     for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
@@ -570,6 +572,7 @@ local function features(ctx)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                singleBulletSA = true; task.delay(0.15, function() singleBulletSA = false end)
                 if rapidfire() then
                     for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
