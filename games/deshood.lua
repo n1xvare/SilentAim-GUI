@@ -210,7 +210,10 @@ local function features(ctx)
     local just_fired   = false
     local snapshot_pos  = Vector3.zero
     local function fireShot()
-        if target_pos == Vector3.zero then return end
+        if target_pos == Vector3.zero then
+            just_fired = false; snapshot_pos = Vector3.zero
+            return
+        end
         snapshot_pos = target_pos
         just_fired   = true
         task.delay(0.5, function() just_fired = false; snapshot_pos = Vector3.zero end)
