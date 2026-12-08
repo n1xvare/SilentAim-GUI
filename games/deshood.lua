@@ -422,13 +422,20 @@ local function features(ctx)
                     local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
                     if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
                 end
-                -- shotguns keep their natural spread; only redirect single-bullet guns
-                local tool = myChar:FindFirstChildWhichIsA("Tool")
-                local n = tool and tool.Name:lower() or ""
-                if n:find("double") or n:find("barrel") or n:find("shotgun") then return end
             end
-            local par      = att1.Parent
-            local localPos = par.CFrame:PointToObjectSpace(target_pos)
+            local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
+            local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
+            local beamVec  = att1WP - muzzleWP
+            local beamDist = beamVec.Magnitude
+            if beamDist < 0.01 then return end
+            -- rotate each beam's spread around target direction instead of camera forward
+            -- this preserves natural pellet spread for shotguns, single bullet just goes to target
+            local camFwd  = workspace.CurrentCamera.CFrame.LookVector
+            local targVec = target_pos - muzzleWP
+            if targVec.Magnitude < 0.01 then return end
+            local rot     = CFrame.lookAt(Vector3.zero, targVec.Unit) * CFrame.lookAt(Vector3.zero, camFwd):Inverse()
+            local newWP   = muzzleWP + (rot * beamVec.Unit) * beamDist
+            local localPos = att1.Parent.CFrame:PointToObjectSpace(newWP)
             att1.Position  = localPos
             local hbConn
             hbConn = RunService.Heartbeat:Connect(function()
