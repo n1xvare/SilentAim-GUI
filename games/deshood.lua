@@ -410,29 +410,33 @@ local function features(ctx)
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
         if not (enabled() and targeting) then return end
-        local att0 = obj.Attachment0; local att1 = obj.Attachment1
-        if not (att0 and att1 and att0.Parent and att1.Parent) then return end
-        local myChar = lp.Character
-        if myChar then
-            local myRoot = myChar:FindFirstChild("HumanoidRootPart")
-            if myRoot then
-                local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
-                if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
+        -- defer one tick: game sets Attachment0/1 after parenting the beam
+        task.defer(function()
+            if not obj.Parent then return end
+            local att0 = obj.Attachment0; local att1 = obj.Attachment1
+            if not (att0 and att1 and att0.Parent and att1.Parent) then return end
+            local myChar = lp.Character
+            if myChar then
+                local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+                if myRoot then
+                    local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
+                    if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
+                end
+                -- shotguns keep their natural spread; only redirect single-bullet guns
+                local tool = myChar:FindFirstChildWhichIsA("Tool")
+                local n = tool and tool.Name:lower() or ""
+                if n:find("double") or n:find("barrel") or n:find("shotgun") then return end
             end
-            -- shotguns keep their natural spread; only redirect single-bullet guns
-            local tool = myChar:FindFirstChildWhichIsA("Tool")
-            local n = tool and tool.Name:lower() or ""
-            if n:find("double") or n:find("barrel") or n:find("shotgun") then return end
-        end
-        local par      = att1.Parent
-        local localPos = par.CFrame:PointToObjectSpace(target_pos)
-        att1.Position  = localPos
-        local hbConn
-        hbConn = RunService.Heartbeat:Connect(function()
-            if not (obj.Parent and att1.Parent) then hbConn:Disconnect(); return end
-            att1.Position = localPos
+            local par      = att1.Parent
+            local localPos = par.CFrame:PointToObjectSpace(target_pos)
+            att1.Position  = localPos
+            local hbConn
+            hbConn = RunService.Heartbeat:Connect(function()
+                if not (obj.Parent and att1.Parent) then hbConn:Disconnect(); return end
+                att1.Position = localPos
+            end)
+            task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
         end)
-        task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
     end))
 
     -- в”Ђв”Ђ mouse remote + gun hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
