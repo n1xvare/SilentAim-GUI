@@ -207,9 +207,19 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
-    local beamTarget = Vector3.zero
-    local beamPart   = nil
-    local beamActive = false
+    local just_fired = false
+    local function fireShot()
+        if target_pos == Vector3.zero then return end
+        just_fired = true
+        task.delay(0.5, function() just_fired = false end)
+    end
+    local function hookAmmo(ammoVal)
+        local prev = ammoVal.Value
+        ammoVal.Changed:Connect(function(v)
+            if v < prev then fireShot() end
+            prev = v
+        end)
+    end
 
     local function isAlive(char)
         local h = char and char:FindFirstChildOfClass("Humanoid")
@@ -412,12 +422,9 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not (enabled() and beamActive) then return end
-        local snapTarget = beamTarget
-        local snapPart   = beamPart
-        if snapTarget == Vector3.zero then return end
-        local snapMouseHit = mouse2.Hit.Position
-        local snapCamFwd   = workspace.CurrentCamera.CFrame.LookVector
+        if not (enabled() and just_fired) then return end
+        if target_pos == Vector3.zero then return end
+        local snapTarget = target_pos
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
@@ -442,8 +449,19 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
+            fireShot()
             if enabled() and targeting and mouse_remote and saMethod() == "MousePos" then
                 mouse_remote:FireServer(mouse_arg, target_pos)
+            end
+        end)
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("NumberValue") and (d.Name == "ammo" or d.Name == "Ammo" or d.Name == "AMMO") then
+                hookAmmo(d)
+            end
+        end
+        tool.DescendantAdded:Connect(function(o)
+            if o:IsA("NumberValue") and (o.Name == "ammo" or o.Name == "Ammo" or o.Name == "AMMO") then
+                hookAmmo(o)
             end
         end)
     end
@@ -504,8 +522,6 @@ local function features(ctx)
 
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.delay(0.5, function() beamActive = false end)
                 if cluster() then
                     -- Cluster Pellets ON: all pellets stacked on one point
                     for i in ipairs(args[4]) do redirectPellet(args[4], i) end
@@ -551,8 +567,6 @@ local function features(ctx)
             end
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
-                beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.delay(0.5, function() beamActive = false end)
                 args[4] = target_pos
                 for i in ipairs(args[5]) do redirectPellet(args[5], i) end
                 local mult = dmgMult()
@@ -564,8 +578,6 @@ local function features(ctx)
             end
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
-                beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.delay(0.5, function() beamActive = false end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
@@ -575,8 +587,6 @@ local function features(ctx)
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
             if isBackdoor and typeof(args[5]) == "Vector3" then
-                beamTarget = target_pos; beamPart = target_part; beamActive = true
-                task.delay(0.5, function() beamActive = false end)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
