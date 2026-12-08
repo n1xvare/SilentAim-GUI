@@ -336,7 +336,12 @@ local function features(ctx)
                 end
             end
         end
-        if best and wallchk() and best.Character and wallBlocked(best.Character) then best = nil end
+        if best and best.Character then
+            local lpR = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            local bPart = best.Character:FindFirstChild("Head") or best.Character:FindFirstChild("HumanoidRootPart")
+            if lpR and bPart and (bPart.Position - lpR.Position).Magnitude > 300 then best = nil end
+        end
+        if best and best.Character and wallBlocked(best.Character) then best = nil end
         return best
     end
 
@@ -422,7 +427,7 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not (enabled() and just_fired) then return end
+        if not (enabled() and targeting) then return end
         if target_pos == Vector3.zero then return end
         local snapTarget = target_pos
         task.defer(function()
