@@ -1,4 +1,4 @@
-﻿local ENV = (getgenv and getgenv()) or _G
+local ENV = (getgenv and getgenv()) or _G
 if ENV.EXORA and ENV.EXORA.Unload then pcall(ENV.EXORA.Unload) end
 if ENV.__DES_DEAD then ENV.__DES_DEAD[1] = true end
 local __DES_DEAD = {false}
