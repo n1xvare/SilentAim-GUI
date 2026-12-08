@@ -434,13 +434,13 @@ local function features(ctx)
             local targVec = target_pos - muzzleWP
             if targVec.Magnitude < 0.01 then return end
             local rot     = CFrame.lookAt(Vector3.zero, targVec.Unit) * CFrame.lookAt(Vector3.zero, camFwd):Inverse()
-            local newWP   = muzzleWP + (rot * beamVec.Unit) * beamDist
-            local localPos = att1.Parent.CFrame:PointToObjectSpace(newWP)
-            att1.Position  = localPos
+            local newWP = muzzleWP + (rot * beamVec.Unit) * beamDist
+            att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
             local hbConn
             hbConn = RunService.Heartbeat:Connect(function()
                 if not (obj.Parent and att1.Parent) then hbConn:Disconnect(); return end
-                att1.Position = localPos
+                -- recompute each frame: att1.Parent may move (traveling bullet part)
+                att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
             end)
             task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
         end)
