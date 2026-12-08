@@ -1,4 +1,4 @@
-local ENV = (getgenv and getgenv()) or _G
+﻿local ENV = (getgenv and getgenv()) or _G
 if ENV.EXORA and ENV.EXORA.Unload then pcall(ENV.EXORA.Unload) end
 if ENV.__DES_DEAD then ENV.__DES_DEAD[1] = true end
 local __DES_DEAD = {false}
@@ -409,7 +409,7 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
-        if not (enabled() and targeting and cluster()) then return end
+        if not (enabled() and targeting) then return end
         local att0 = obj.Attachment0; local att1 = obj.Attachment1
         if not (att0 and att1 and att0.Parent and att1.Parent) then return end
         local myChar = lp.Character
@@ -480,13 +480,29 @@ local function features(ctx)
         if enabled() and targeting and saMethod() == "ShootGun" then
             local origin = workspace.CurrentCamera.CFrame.Position
             local dir    = (target_pos - origin).Unit
-            if isShootGun and type(args[4]) == "table" then
-                for _, b in ipairs(args[4]) do
-                    if type(b) == "table" then
-                        b.Result1 = target_pos; b.Result2 = target_part; b.Result3 = -dir
-                        if b.AimPosition ~= nil then b.AimPosition = target_pos end
-                    end
+
+            -- redirect one pellet entry; handles plain tables AND read-only RaycastResult userdata
+            local function redirectPellet(arr, i)
+                local b = arr[i]
+                local t
+                if type(b) == "table" then
+                    t = b
+                elseif typeof(b) == "RaycastResult" then
+                    -- RaycastResult is read-only; swap with a proxy plain table
+                    t = { Distance = b.Distance, Material = b.Material }
+                    arr[i] = t
                 end
+                if t then
+                    t.Result1    = target_pos;  t.Result2  = target_part;  t.Result3   = -dir
+                    t.Position   = target_pos;  t.Instance = target_part;  t.Normal    = -dir
+                    t.HitPos     = target_pos;  t.HitPart  = target_part;  t.HitNormal = -dir
+                    t.AimPosition = target_pos
+                end
+            end
+
+            -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
+            if (isShootGun or isBackdoor) and type(args[4]) == "table" then
+                for i in ipairs(args[4]) do redirectPellet(args[4], i) end
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -494,6 +510,18 @@ local function features(ctx)
                 end
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
+            -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
+            if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
+                args[4] = target_pos
+                for i in ipairs(args[5]) do redirectPellet(args[5], i) end
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 local mult = dmgMult()
@@ -511,6 +539,12 @@ local function features(ctx)
                     for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
                 end
                 return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            -- debug: logs arg layout for any ShootGun that slipped all paths
+            if isShootGun then
+                local dbg = {}
+                for i = 1, args.n do dbg[i] = string.format("[%d]%s", i, typeof(args[i])) end
+                warn("[SA] unmatched layout:", table.concat(dbg, " "))
             end
         end
         if (isShootGun or isBackdoor) then
@@ -1054,5 +1088,6 @@ local steps = {
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
 end
+
 
 
