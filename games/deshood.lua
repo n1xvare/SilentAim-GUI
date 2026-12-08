@@ -207,11 +207,13 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
-    local just_fired = false
+    local just_fired   = false
+    local snapshot_pos  = Vector3.zero
     local function fireShot()
-        if target_pos == Vector3.zero then return end
-        just_fired = true
-        task.delay(0.5, function() just_fired = false end)
+        if not targeting then return end
+        snapshot_pos = target_pos
+        just_fired   = true
+        task.delay(0.5, function() just_fired = false; snapshot_pos = Vector3.zero end)
     end
     local function hookAmmo(ammoVal)
         local prev = ammoVal.Value
@@ -427,9 +429,9 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not enabled() then return end
-        if target_pos == Vector3.zero then return end
-        local snapTarget = target_pos
+        if not (enabled() and just_fired) then return end
+        if snapshot_pos == Vector3.zero then return end
+        local snapTarget = snapshot_pos
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
