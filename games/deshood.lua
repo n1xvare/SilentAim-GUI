@@ -427,7 +427,7 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not (enabled() and targeting) then return end
+        if not enabled() then return end
         if target_pos == Vector3.zero then return end
         local snapTarget = target_pos
         task.defer(function()
