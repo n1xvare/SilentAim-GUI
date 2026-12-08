@@ -502,16 +502,23 @@ local function features(ctx)
 
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                if cluster() and target_char then
-                    -- Cluster Pellets ON: spread each pellet to a different random body-sample point
-                    local pts  = getPoints(target_char)
-                    local root = target_char:FindFirstChild("HumanoidRootPart")
-                    local vel  = root and root.AssemblyLinearVelocity or Vector3.zero
-                    local pred = prediction()
+                if cluster() then
+                    -- Cluster Pellets ON: all pellets stacked on one point
+                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
+                else
+                    -- Cluster Pellets OFF (default): preserve the game's original spread
+                    -- pattern, just re-centred on the target instead of where the player aimed.
+                    local centerAim = Vector3.zero
+                    local count = 0
+                    for _, b in ipairs(args[4]) do
+                        if type(b) == "table" and typeof(b.AimPosition) == "Vector3" then
+                            centerAim = centerAim + b.AimPosition
+                            count = count + 1
+                        end
+                    end
+                    if count > 0 then centerAim = centerAim / count end
+
                     for i, b in ipairs(args[4]) do
-                        local pt       = #pts > 0 and pts[math.random(1, #pts)] or nil
-                        local pPos     = pt and (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred or target_pos
-                        local pDir     = (pPos - origin).Unit
                         local t
                         if type(b) == "table" then
                             t = b
@@ -520,15 +527,16 @@ local function features(ctx)
                             args[4][i] = t
                         end
                         if t then
+                            local offset = (count > 0 and typeof(b.AimPosition) == "Vector3")
+                                and (b.AimPosition - centerAim) or Vector3.zero
+                            local pPos = target_pos + offset
+                            local pDir = (pPos - origin).Unit
                             t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
                             t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
                             t.HitPos = pPos; t.HitPart = target_part; t.HitNormal = -pDir
                             t.AimPosition = pPos
                         end
                     end
-                else
-                    -- Cluster Pellets OFF: all pellets to the same target_pos
-                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
                 end
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
