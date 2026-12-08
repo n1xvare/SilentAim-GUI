@@ -1,4 +1,4 @@
-local ENV = (getgenv and getgenv()) or _G
+﻿local ENV = (getgenv and getgenv()) or _G
 if ENV.EXORA and ENV.EXORA.Unload then pcall(ENV.EXORA.Unload) end
 if ENV.__DES_DEAD then ENV.__DES_DEAD[1] = true end
 local __DES_DEAD = {false}
@@ -412,6 +412,7 @@ local function features(ctx)
             warn("[BEAM]", obj.Parent and obj.Parent.Name or "?", "|", obj.Name)
         end
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
+        warn("[BD] gate en=", enabled(), "tgt=", targeting)
         if not (enabled() and targeting) then return end
         -- snapshot everything NOW — mouse and target_pos change every frame
         local snapTarget   = target_pos
