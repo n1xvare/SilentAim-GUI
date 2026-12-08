@@ -421,29 +421,13 @@ local function features(ctx)
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
-            if not (att0 and att1 and att0.Parent and att1.Parent) then return end
-            local myChar = lp.Character
-            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if not (att0 and att1) then return end
+            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
             if not myRoot then return end
-            local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
-            if (muzzleWP - myRoot.Position).Magnitude > 20 then return end
-            local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
-            local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
-            local targVec  = snapTarget - muzzleWP
-            if targVec.Magnitude < 0.01 then return end
-            local targDir  = targVec.Unit
-            local targDist = targVec.Magnitude
-            local centerVec = snapMouseHit - muzzleWP
-            local centerDir = centerVec.Magnitude > 0.01 and centerVec.Unit or snapCamFwd
-            local beamDir = att1WP - muzzleWP
-            if beamDir.Magnitude < 0.01 then return end
-            local rot   = CFrame.lookAt(Vector3.zero, targDir) * CFrame.lookAt(Vector3.zero, centerDir):Inverse()
-            local newWP = muzzleWP + (rot * beamDir.Unit) * targDist
-            -- swap beam.Attachment1 with our own static attachment anchored in Terrain
-            -- game scripts only hold a ref to the OLD att1; they can't override ours
+            if (att0.WorldPosition - myRoot.Position).Magnitude > 20 then return end
             local newAtt = Instance.new("Attachment")
             newAtt.Parent = workspace.Terrain
-            newAtt.WorldPosition = newWP
+            newAtt.WorldPosition = snapTarget
             obj.Attachment1 = newAtt
             task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
         end)
