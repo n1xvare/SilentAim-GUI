@@ -210,6 +210,7 @@ local function features(ctx)
     local just_fired     = false
     local snapshot_pos  = Vector3.zero
     local snapshot_fwd  = Vector3.zAxis
+    local pendingBeamPos = {}
     local function fireShot()
         if target_pos == Vector3.zero then
             just_fired = false; snapshot_pos = Vector3.zero
@@ -429,10 +430,10 @@ local function features(ctx)
 
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not (enabled() and just_fired) then return end
-        if snapshot_pos == Vector3.zero then return end
-        local snapTarget = snapshot_pos
-        local snapFwd    = snapshot_fwd
+        if not enabled() then return end
+        if #pendingBeamPos == 0 then return end
+        local beamPos = table.remove(pendingBeamPos, 1)
+        if beamPos == Vector3.zero then return end
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
@@ -440,17 +441,9 @@ local function features(ctx)
             local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
             if not myRoot then return end
             if (att0.WorldPosition - myRoot.Position).Magnitude > 20 then return end
-            local muzzle  = att0.WorldPosition
-            local att1WP  = att1.WorldPosition
-            local targVec = snapTarget - muzzle
-            if targVec.Magnitude < 0.01 then return end
-            local beamDir = att1WP - muzzle
-            if beamDir.Magnitude < 0.01 then return end
-            local rot   = CFrame.lookAt(Vector3.zero, targVec.Unit) * CFrame.lookAt(Vector3.zero, snapFwd):Inverse()
-            local newWP = muzzle + (rot * beamDir.Unit) * targVec.Magnitude
             local newAtt = Instance.new("Attachment")
             newAtt.Parent = workspace.Terrain
-            newAtt.WorldPosition = newWP
+            newAtt.WorldPosition = beamPos
             obj.Attachment1 = newAtt
             task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
         end)
@@ -540,7 +533,7 @@ local function features(ctx)
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
                 if cluster() then
                     -- Cluster Pellets ON: all pellets stacked on one point
-                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
+                    for i in ipairs(args[4]) do redirectPellet(args[4], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
                 else
                     -- Cluster Pellets OFF (default): preserve the game's original spread
                     -- pattern, just re-centred on the target instead of where the player aimed.
@@ -566,6 +559,7 @@ local function features(ctx)
                             local offset = (count > 0 and typeof(b.AimPosition) == "Vector3")
                                 and (b.AimPosition - centerAim) or Vector3.zero
                             local pPos = target_pos + offset
+                            pendingBeamPos[#pendingBeamPos+1] = pPos
                             local pDir = (pPos - origin).Unit
                             t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
                             t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
@@ -584,7 +578,7 @@ local function features(ctx)
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
                 args[4] = target_pos
-                for i in ipairs(args[5]) do redirectPellet(args[5], i) end
+                for i in ipairs(args[5]) do redirectPellet(args[5], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -595,6 +589,7 @@ local function features(ctx)
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                pendingBeamPos[#pendingBeamPos+1] = target_pos
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -604,6 +599,7 @@ local function features(ctx)
             end
             if isBackdoor and typeof(args[5]) == "Vector3" then
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                pendingBeamPos[#pendingBeamPos+1] = target_pos
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
