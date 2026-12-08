@@ -502,7 +502,34 @@ local function features(ctx)
 
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                for i in ipairs(args[4]) do redirectPellet(args[4], i) end
+                if cluster() and target_char then
+                    -- Cluster Pellets ON: spread each pellet to a different random body-sample point
+                    local pts  = getPoints(target_char)
+                    local root = target_char:FindFirstChild("HumanoidRootPart")
+                    local vel  = root and root.AssemblyLinearVelocity or Vector3.zero
+                    local pred = prediction()
+                    for i, b in ipairs(args[4]) do
+                        local pt       = #pts > 0 and pts[math.random(1, #pts)] or nil
+                        local pPos     = pt and (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred or target_pos
+                        local pDir     = (pPos - origin).Unit
+                        local t
+                        if type(b) == "table" then
+                            t = b
+                        elseif typeof(b) == "RaycastResult" then
+                            t = { Distance = b.Distance, Material = b.Material }
+                            args[4][i] = t
+                        end
+                        if t then
+                            t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
+                            t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
+                            t.HitPos = pPos; t.HitPart = target_part; t.HitNormal = -pDir
+                            t.AimPosition = pPos
+                        end
+                    end
+                else
+                    -- Cluster Pellets OFF: all pellets to the same target_pos
+                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
+                end
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
