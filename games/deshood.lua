@@ -425,16 +425,19 @@ local function features(ctx)
             end
             local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
             local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
-            local beamVec  = att1WP - muzzleWP
-            local beamDist = beamVec.Magnitude
-            if beamDist < 0.01 then return end
-            -- rotate each beam's spread around target direction instead of camera forward
-            -- this preserves natural pellet spread for shotguns, single bullet just goes to target
-            local camFwd  = workspace.CurrentCamera.CFrame.LookVector
-            local targVec = target_pos - muzzleWP
+            local targVec  = target_pos - muzzleWP
             if targVec.Magnitude < 0.01 then return end
-            local rot     = CFrame.lookAt(Vector3.zero, targVec.Unit) * CFrame.lookAt(Vector3.zero, camFwd):Inverse()
-            local newWP = muzzleWP + (rot * beamVec.Unit) * beamDist
+            local targDist = targVec.Magnitude
+            local targDir  = targVec.Unit
+            -- use mouse aim as spread center — matches how game computes pellet spread
+            local centerVec = mouse2.Hit.Position - muzzleWP
+            local centerDir = centerVec.Magnitude > 0.01 and centerVec.Unit
+                              or workspace.CurrentCamera.CFrame.LookVector
+            local beamDir = att1WP - muzzleWP
+            if beamDir.Magnitude < 0.01 then return end
+            beamDir = beamDir.Unit
+            local rot   = CFrame.lookAt(Vector3.zero, targDir) * CFrame.lookAt(Vector3.zero, centerDir):Inverse()
+            local newWP = muzzleWP + (rot * beamDir) * targDist
             att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
             local hbConn
             hbConn = RunService.Heartbeat:Connect(function()
