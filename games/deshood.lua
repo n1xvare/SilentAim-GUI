@@ -410,7 +410,11 @@ local function features(ctx)
     track(workspace.DescendantAdded:Connect(function(obj)
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
         if not (enabled() and targeting) then return end
-        -- defer one tick: game sets Attachment0/1 after parenting the beam
+        -- capture state RIGHT NOW before task.defer (mouse and target move between frames)
+        local snapTarget  = target_pos
+        local snapMouseHit = mouse2.Hit.Position
+        local snapCamFwd  = workspace.CurrentCamera.CFrame.LookVector
+        -- defer one tick so the game finishes setting Attachment0/1
         task.defer(function()
             if not obj.Parent then return end
             local att0 = obj.Attachment0; local att1 = obj.Attachment1
@@ -425,25 +429,24 @@ local function features(ctx)
             end
             local muzzleWP = att0.Parent.CFrame:PointToWorldSpace(att0.Position)
             local att1WP   = att1.Parent.CFrame:PointToWorldSpace(att1.Position)
-            local targVec  = target_pos - muzzleWP
+            local targVec  = snapTarget - muzzleWP
             if targVec.Magnitude < 0.01 then return end
             local targDist = targVec.Magnitude
             local targDir  = targVec.Unit
-            -- use mouse aim as spread center — matches how game computes pellet spread
-            local centerVec = mouse2.Hit.Position - muzzleWP
-            local centerDir = centerVec.Magnitude > 0.01 and centerVec.Unit
-                              or workspace.CurrentCamera.CFrame.LookVector
+            local centerVec = snapMouseHit - muzzleWP
+            local centerDir = centerVec.Magnitude > 0.01 and centerVec.Unit or snapCamFwd
             local beamDir = att1WP - muzzleWP
             if beamDir.Magnitude < 0.01 then return end
             beamDir = beamDir.Unit
             local rot   = CFrame.lookAt(Vector3.zero, targDir) * CFrame.lookAt(Vector3.zero, centerDir):Inverse()
             local newWP = muzzleWP + (rot * beamDir) * targDist
+            -- always fetch current att1 from beam in heartbeat (game may swap the reference)
             att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
             local hbConn
             hbConn = RunService.Heartbeat:Connect(function()
-                if not (obj.Parent and att1.Parent) then hbConn:Disconnect(); return end
-                -- recompute each frame: att1.Parent may move (traveling bullet part)
-                att1.Position = att1.Parent.CFrame:PointToObjectSpace(newWP)
+                local curAtt1 = obj.Attachment1
+                if not (obj.Parent and curAtt1 and curAtt1.Parent) then hbConn:Disconnect(); return end
+                curAtt1.Position = curAtt1.Parent.CFrame:PointToObjectSpace(newWP)
             end)
             task.delay(0.5, function() if hbConn then hbConn:Disconnect() end end)
         end)
