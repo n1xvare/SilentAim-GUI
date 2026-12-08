@@ -408,6 +408,9 @@ local function features(ctx)
     -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     track(workspace.DescendantAdded:Connect(function(obj)
+        if obj:IsA("Beam") then
+            warn("[BEAM]", obj.Parent and obj.Parent.Name or "?", "|", obj.Name)
+        end
         if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name == "BULLET_RAYS") then return end
         if not (enabled() and targeting) then return end
         -- snapshot everything NOW — mouse and target_pos change every frame
