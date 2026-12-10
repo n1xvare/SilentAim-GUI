@@ -434,7 +434,15 @@ local function features(ctx)
     local visualStopped = false
     local visualLastWarning = -math.huge
 
+    local function releaseVisualBeam(candidate)
+        if candidate.hidden then
+            pcall(function() candidate.beam.Enabled = candidate.wasEnabled end)
+            candidate.hidden = false
+        end
+    end
+
     local function clearVisualShots()
+        for _, candidate in ipairs(visualBeams) do releaseVisualBeam(candidate) end
         table.clear(visualShots)
         table.clear(visualBeams)
     end
@@ -494,9 +502,13 @@ local function features(ctx)
             local candidate = visualBeams[i]
             local beam = candidate.beam
             if not beam.Parent or now - candidate.time > VISUAL_TTL then
+                releaseVisualBeam(candidate)
                 table.remove(visualBeams, i)
                 continue
             end
+            -- Keep pending local effects hidden until their endpoint is corrected.
+            -- The render callback also protects against later game-side enabling.
+            if candidate.hidden then beam.Enabled = false end
             local ray = ownRay(beam)
             local a0, a1 = beam.Attachment0, beam.Attachment1
             if not (ray and a0 and a1) then continue end
@@ -518,6 +530,7 @@ local function features(ctx)
                 endpoint.Parent = ray
                 endpoint.WorldPosition = shot.to
                 beam.Attachment1 = endpoint
+                releaseVisualBeam(candidate)
                 table.remove(visualShots, bestIndex)
                 table.remove(visualBeams, i)
             end
@@ -539,11 +552,14 @@ local function features(ctx)
     track(workspace.DescendantAdded:Connect(function(obj)
         if visualStopped or __DES_DEAD[1] or not enabled() or saMethod() ~= "ShootGun" then return end
         if not obj:IsA("Beam") or not ownRay(obj) then return end
-        visualBeams[#visualBeams + 1] = {beam = obj, time = os.clock()}
-        if #visualBeams > VISUAL_LIMIT then table.remove(visualBeams, 1) end
-        -- Attachments may be assigned after DescendantAdded; Heartbeat resolves them.
+        if not targeting and #visualShots == 0 then return end
+        local candidate = {beam = obj, time = os.clock(), wasEnabled = obj.Enabled, hidden = true}
+        visualBeams[#visualBeams + 1] = candidate
+        obj.Enabled = false
+        if #visualBeams > VISUAL_LIMIT then releaseVisualBeam(table.remove(visualBeams, 1)) end
+        -- Never show the original endpoint while awaiting shot data/attachments.
     end))
-    track(RunService.Heartbeat:Connect(function()
+    local function updateVisualShots()
         local ok, err = pcall(syncVisualShots)
         if not ok then
             clearVisualShots()
@@ -552,7 +568,9 @@ local function features(ctx)
                 warn("[EXORA] Visual sync skipped:", err)
             end
         end
-    end))
+    end
+    track(RunService.Heartbeat:Connect(updateVisualShots))
+    track(RunService.RenderStepped:Connect(updateVisualShots))
     track(lp.CharacterAdded:Connect(clearVisualShots))
     track({Disconnect = function()
         visualStopped = true
@@ -598,147 +616,146 @@ local function features(ctx)
 
     -- в”Ђв”Ђ __namecall hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
+    -- Cache unbound engine methods BEFORE installing __namecall. Calling these
+    -- with an explicit receiver avoids overwriting the active FireServer method.
+    local shotIsA = game.IsA
+    local shotFindChild = game.FindFirstChild
+    local shotGetAttribute = game.GetAttribute
+    local shotIsDescendant = game.IsDescendantOf
+    local shotRaycast = workspace.Raycast
+
+    local function shotContext(handle, character, part)
+        local ok, context = pcall(function()
+            local localChar = lp.Character
+            if not localChar or not character or not character.Parent then return nil end
+            if typeof(part) ~= "Instance" or not shotIsA(part, "BasePart") or not shotIsDescendant(part, character) then return nil end
+            if typeof(handle) ~= "Instance" or not shotIsA(handle, "BasePart") then return nil end
+            if not shotIsDescendant(handle, localChar) then return nil end
+            local tool = handle.Parent
+            if not tool or not shotIsA(tool, "Tool") then return nil end
+            local range = shotGetAttribute(tool, "Range")
+            if type(range) ~= "number" or range ~= range or range <= 0 or range == math.huge then return nil end
+            local muzzle = shotFindChild(handle, "Muzzle")
+            if not muzzle or not shotIsA(muzzle, "Attachment") then return nil end
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            -- These rays test obstruction, not current-body intersection: the
+            -- predicted point may be ahead of the target's current position.
+            -- Excluding the target lets both finite segments reach their ends.
+            local ignored = shotFindChild(workspace, "Ignored")
+            params.FilterDescendantsInstances = ignored and {localChar, character, ignored} or {localChar, character}
+            params.IgnoreWater = true
+            return {origin = muzzle.WorldPosition, range = math.min(range, 15000),
+                part = part, actualPosition = part.Position, material = part.Material, params = params}
+        end)
+        return ok and context or nil
+    end
+
+    local function validatedTargetHit(context, aim)
+        if not context or typeof(aim) ~= "Vector3" then return nil end
+        local ok, result = pcall(function()
+            local direction = aim - context.origin
+            local distance = direction.Magnitude
+            if distance ~= distance or distance < 0.0001 or distance > context.range then return nil end
+            local actualDirection = context.actualPosition - context.origin
+            local actualDistance = actualDirection.Magnitude
+            if actualDistance ~= actualDistance or actualDistance < 0.0001 or actualDistance > context.range then return nil end
+            -- Check the current target as well as the predicted endpoint, so
+            -- prediction cannot move a hidden/out-of-range target into eligibility.
+            if not context.actualChecked then
+                context.actualBlocked = shotRaycast(workspace, context.origin, actualDirection, context.params) ~= nil
+                context.actualChecked = true
+            end
+            if context.actualBlocked then return nil end
+            if shotRaycast(workspace, context.origin, direction, context.params) then return nil end
+            return {Position = aim, Instance = context.part, Normal = -direction.Unit,
+                Distance = distance, Material = context.material}
+        end)
+        return ok and result or nil
+    end
+
+    local function physicalPellet(original, hit)
+        local pellet = type(original) == "table" and table.clone(original) or {}
+        pellet.Result1 = hit.Position; pellet.Result2 = hit.Instance; pellet.Result3 = hit.Normal
+        pellet.Position = hit.Position; pellet.Instance = hit.Instance; pellet.Normal = hit.Normal
+        pellet.HitPos = hit.Position; pellet.HitPart = hit.Instance; pellet.HitNormal = hit.Normal
+        pellet.AimPosition = hit.Position
+        pellet.Distance = hit.Distance; pellet.Material = hit.Material
+        return pellet
+    end
+
+    local function redirectPhysicalPellets(pellets, context, aim, handle, preserveSpread)
+        local center, count = Vector3.zero, 0
+        if preserveSpread then
+            for _, pellet in ipairs(pellets) do
+                if type(pellet) == "table" and typeof(pellet.AimPosition) == "Vector3" then
+                    center = center + pellet.AimPosition
+                    count = count + 1
+                end
+            end
+        end
+        if count > 0 then center = center / count end
+        local changed, redirected = false, table.clone(pellets)
+        for i, pellet in ipairs(pellets) do
+            local originalPos = resultPosition(pellet)
+            local offset = count > 0 and type(pellet) == "table" and typeof(pellet.AimPosition) == "Vector3"
+                and (pellet.AimPosition - center) or Vector3.zero
+            local hit = validatedTargetHit(context, aim + offset)
+            if hit and (type(pellet) == "table" or typeof(pellet) == "RaycastResult") then
+                redirected[i] = physicalPellet(pellet, hit)
+                queueVisualShot(originalPos, hit.Position, handle)
+                changed = true
+            else
+                -- Release the pending original visual without a delayed flash.
+                queueVisualShot(originalPos, originalPos, handle)
+            end
+        end
+        return changed and redirected or pellets, changed
+    end
+
     local mt      = getrawmetatable(game)
     local old_nc  = mt.__namecall
     local old_idx = mt.__index
     setreadonly(mt, false)
-    mt.__index    = newcclosure(function(self, key) return old_idx(self, key) end)
+    mt.__index = newcclosure(function(self, key) return old_idx(self, key) end)
     mt.__namecall = newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        if method ~= "FireServer" or checkcaller() then
-            return old_nc(self, ...)
-        end
+        if getnamecallmethod() ~= "FireServer" or checkcaller() then return old_nc(self, ...) end
         local args = table.pack(...)
         if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
             mouse_remote = self; mouse_arg = args[1]
-            warn("[SA] MousePos remote:", self.Name, "/", args[1])
         end
-        local isShootGun = args[1] == "ShootGun"
-        local isBackdoor = args[1] == "backdoor"
-        if enabled() and targeting and saMethod() == "ShootGun" then
-            local origin = workspace.CurrentCamera.CFrame.Position
-            local dir    = (target_pos - origin).Unit
-
-            -- redirect one pellet entry; handles plain tables AND read-only RaycastResult userdata
-            local function redirectPellet(arr, i)
-                local b = arr[i]
-                local originalPos = resultPosition(b)
-                local t
-                if type(b) == "table" then
-                    t = b
-                elseif typeof(b) == "RaycastResult" then
-                    -- RaycastResult is read-only; swap with a proxy plain table
-                    t = { Distance = b.Distance, Material = b.Material }
-                    arr[i] = t
-                end
-                if t then
-                    queueVisualShot(originalPos, target_pos, args[2])
-                    t.Result1    = target_pos;  t.Result2  = target_part;  t.Result3   = -dir
-                    t.Position   = target_pos;  t.Instance = target_part;  t.Normal    = -dir
-                    t.HitPos     = target_pos;  t.HitPart  = target_part;  t.HitNormal = -dir
-                    t.AimPosition = target_pos
-                end
-            end
-
-            -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
-            if (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                if cluster() then
-                    -- Cluster Pellets ON: all pellets stacked on one point
-                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
+        local isShot = args[1] == "ShootGun" or args[1] == "backdoor"
+        if isShot and enabled() and targeting and saMethod() == "ShootGun" then
+            local aim = target_pos
+            local context = shotContext(args[2], target_char, target_part)
+            if type(args[4]) == "table" then
+                args[4] = redirectPhysicalPellets(args[4], context, aim, args[2], not cluster())
+            elseif args[1] == "ShootGun" and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
+                local changed
+                args[5], changed = redirectPhysicalPellets(args[5], context, aim, args[2], false)
+                if changed then args[4] = aim end
+            elseif typeof(args[5]) == "Vector3" then
+                local originalPos = args[5]
+                local hit = validatedTargetHit(context, aim)
+                if hit then
+                    args[5] = hit.Position; args[6] = hit.Instance; args[7] = hit.Normal
+                    queueVisualShot(originalPos, hit.Position, args[2])
                 else
-                    -- Cluster Pellets OFF (default): preserve the game's original spread
-                    -- pattern, just re-centred on the target instead of where the player aimed.
-                    local centerAim = Vector3.zero
-                    local count = 0
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" and typeof(b.AimPosition) == "Vector3" then
-                            centerAim = centerAim + b.AimPosition
-                            count = count + 1
-                        end
-                    end
-                    if count > 0 then centerAim = centerAim / count end
-
-                    for i, b in ipairs(args[4]) do
-                        local t
-                        if type(b) == "table" then
-                            t = b
-                        elseif typeof(b) == "RaycastResult" then
-                            t = { Distance = b.Distance, Material = b.Material }
-                            args[4][i] = t
-                        end
-                        if t then
-                            local offset = (count > 0 and type(b) == "table" and typeof(b.AimPosition) == "Vector3")
-                                and (b.AimPosition - centerAim) or Vector3.zero
-                            local pPos = target_pos + offset
-                            queueVisualShot(b, pPos, args[2])
-                            local pDir = (pPos - origin).Unit
-                            t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
-                            t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
-                            t.HitPos = pPos; t.HitPart = target_part; t.HitNormal = -pDir
-                            t.AimPosition = pPos
-                        end
-                    end
+                    queueVisualShot(originalPos, originalPos, args[2])
                 end
-                local mult = dmgMult()
-                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
-                if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-            -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
-            if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
-                args[4] = target_pos
-                for i in ipairs(args[5]) do redirectPellet(args[5], i) end
-                local mult = dmgMult()
-                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
-                if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-            -- path 2: single-bullet guns (revolver, tactical, etc.)
-            if isShootGun and typeof(args[5]) == "Vector3" then
-                queueVisualShot(args[5], target_pos, args[2])
-                args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                local mult = dmgMult()
-                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
-                if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-            if isBackdoor and typeof(args[5]) == "Vector3" then
-                queueVisualShot(args[5], target_pos, args[2])
-                args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                local mult = dmgMult()
-                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
-                if rapidfire() then
-                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-            -- debug: logs arg layout for any ShootGun that slipped all paths
-            if isShootGun then
-                local dbg = {}
-                for i = 1, args.n do dbg[i] = string.format("[%d]%s", i, typeof(args[i])) end
-                warn("[SA] unmatched layout:", table.concat(dbg, " "))
             end
         end
-        if (isShootGun or isBackdoor) then
+        if isShot then
             local mult = dmgMult()
             if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
             if rapidfire() then
-                for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
-                return old_nc(self, table.unpack(args, 1, args.n))
-            end
-            if mult > 1 then
-                return old_nc(self, table.unpack(args, 1, args.n))
+                for _ = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
             end
         end
-        return old_nc(self, ...)
+        return old_nc(self, table.unpack(args, 1, args.n))
     end)
     setreadonly(mt, true)
+
 
 
     -- ── ESP (juju style) ──────────────────────────────────────────────────────
@@ -1256,7 +1273,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local LAST_UPDATE = "wow.12.2025"
+local LAST_UPDATE = "08.12.2025"
 
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
