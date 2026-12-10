@@ -43,7 +43,10 @@ local PAGES = {
             T("Triggerbot Enabled", false),
             T("Hotkey Enable",       false),
             T("ForceField Check",    true),
-            T("Magnetic FOV",        false),
+            T("Limit Target FOV",    false),
+            T("Pause While Typing",  true),
+            T("Single Shot per Target", false),
+            T("Use Silent Aim Target", false),
             T("Kill Tracking",       false),
             T("Priority Only",       false),
             { t = "players", l = "Kill Targets", h = 200 },
@@ -61,7 +64,9 @@ local PAGES = {
             S("Max Distance",    500, 50, 1000, " st"),
             D("Allowed Weapon", "Any", { "Any", "Revolver", "Double Barrel", "Tactical" }),
             D("Trigger Mode", "Toggle", { "Toggle", "Hold" }),
-            S("Magnetic Radius", 100, 50, 500, " px"),
+            S("Target FOV Radius", 100, 10, 600, " px"),
+            S("Shot Interval (ms)", 100, 30, 2000, "ms"),
+            D("Hit Region", "Any", { "Any", "Head", "Torso" }),
         }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
@@ -622,7 +627,47 @@ local function features(ctx)
     local shotFindChild = game.FindFirstChild
     local shotGetAttribute = game.GetAttribute
     local shotIsDescendant = game.IsDescendantOf
+    local shotFindAncestor = game.FindFirstAncestorOfClass
+    local shotFindClass = game.FindFirstChildOfClass
     local shotRaycast = workspace.Raycast
+
+    local function weaponShotRange(tool)
+        -- The connected Des Hood client stores this as tool.Range.Value.
+        -- Older GunHandler versions used a tool attribute instead.
+        local rangeValue = shotFindChild(tool, "Range")
+        local range
+        if rangeValue and (shotIsA(rangeValue, "NumberValue") or shotIsA(rangeValue, "IntValue")) then
+            range = rangeValue.Value
+        else
+            range = shotGetAttribute(tool, "Range")
+        end
+        if type(range) ~= "number" or range ~= range or range <= 0 or range == math.huge then return nil end
+        -- Verified in this place's GunHandler.Shoot: math.min(p31.Range, 200).
+        local cap = game.PlaceId == 106336635595718 and 200 or 15000
+        return math.min(range, cap)
+    end
+
+    local function shotPathBlocked(context, direction)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.IgnoreWater = true
+        local excluded = table.clone(context.params.FilterDescendantsInstances)
+        params.FilterDescendantsInstances = excluded
+        -- Match GunHandler.castThrough: invisible non-colliding helper parts
+        -- are not walls; character parts and solid/visible geometry still block.
+        for skipped = 0, 8 do
+            local hit = shotRaycast(workspace, context.origin, direction, params)
+            if not hit then return false end
+            local part = hit.Instance
+            if not part or not shotIsA(part, "BasePart") or part.CanCollide or part.Transparency < 0.95 then return true end
+            local model = shotFindAncestor(part, "Model")
+            if model and shotFindClass(model, "Humanoid") then return true end
+            if skipped == 8 then return true end
+            excluded[#excluded + 1] = part
+            params.FilterDescendantsInstances = excluded
+        end
+        return true
+    end
 
     local function shotContext(handle, character, part)
         local ok, context = pcall(function()
@@ -633,8 +678,8 @@ local function features(ctx)
             if not shotIsDescendant(handle, localChar) then return nil end
             local tool = handle.Parent
             if not tool or not shotIsA(tool, "Tool") then return nil end
-            local range = shotGetAttribute(tool, "Range")
-            if type(range) ~= "number" or range ~= range or range <= 0 or range == math.huge then return nil end
+            local range = weaponShotRange(tool)
+            if not range then return nil end
             local muzzle = shotFindChild(handle, "Muzzle")
             if not muzzle or not shotIsA(muzzle, "Attachment") then return nil end
             local params = RaycastParams.new()
@@ -663,11 +708,11 @@ local function features(ctx)
             -- Check the current target as well as the predicted endpoint, so
             -- prediction cannot move a hidden/out-of-range target into eligibility.
             if not context.actualChecked then
-                context.actualBlocked = shotRaycast(workspace, context.origin, actualDirection, context.params) ~= nil
+                context.actualBlocked = shotPathBlocked(context, actualDirection)
                 context.actualChecked = true
             end
             if context.actualBlocked then return nil end
-            if shotRaycast(workspace, context.origin, direction, context.params) then return nil end
+            if shotPathBlocked(context, direction) then return nil end
             return {Position = aim, Instance = context.part, Normal = -direction.Unit,
                 Distance = distance, Material = context.material}
         end)
@@ -1093,182 +1138,327 @@ local function features(ctx)
     end })
 
     -- ── Triggerbot ────────────────────────────────────────────────────────────
-    local TB = "Aim/TB/"
-    local function tbEnabled()       return Values[TB .. "Triggerbot Enabled"] end
-    local function tbHotkeyEn()      return Values[TB .. "Hotkey Enable"] end
-    local function tbDelay()         return (Values[TB .. "Delay (ms)"] or 100) / 1000 end
-    local function tbFFCheck()       return Values[TB .. "ForceField Check"] ~= false end
-    local function tbMaxDist()       return Values[TB .. "Max Distance"] or 500 end
-    local function tbMode()          return Values[TB .. "Trigger Mode"] or "Toggle" end
-    local function tbAllowedWpn()    return Values[TB .. "Allowed Weapon"] or "Any" end
-    local function tbMagnetic()      return Values[TB .. "Magnetic FOV"] end
-    local function tbMagRadius()     return Values[TB .. "Magnetic Radius"] or 100 end
-    local function tbKillTrack()     return Values[TB .. "Kill Tracking"] end
-    local function tbPriorityOnly()  return Values[TB .. "Priority Only"] end
+    do
+    -- Pure timing state: no delayed firing jobs survive a changed target/tool.
+    local function newTriggerState()
+        local state = {nextShot = setmetatable({}, {__mode = "k"}), stopped = false}
+        function state:reset()
+            self.player, self.character, self.tool, self.policy = nil, nil, nil, nil
+            self.acquiredAt, self.fired = nil, false
+        end
+        function state:stop()
+            self.stopped = true
+            self:reset()
+            table.clear(self.nextShot)
+        end
+        function state:noteShot(tool, now, interval)
+            self.nextShot[tool] = math.max(self.nextShot[tool] or 0, now + interval)
+        end
+        function state:ready(now, candidate, policy, delay, once)
+            if self.stopped or not candidate then self:reset(); return false end
+            if self.player ~= candidate.player or self.character ~= candidate.character
+                or self.tool ~= candidate.tool or self.policy ~= policy then
+                self.player, self.character, self.tool = candidate.player, candidate.character, candidate.tool
+                self.policy, self.acquiredAt, self.fired = policy, now, false
+            end
+            if once and self.fired then return false end
+            return now >= self.acquiredAt + delay and now >= (self.nextShot[candidate.tool] or 0)
+        end
+        function state:consume(now, tool, interval)
+            self.fired = true
+            self:noteShot(tool, now, interval)
+        end
+        state:reset()
+        return state
+    end
 
-    local tbLastFire = 0
-    local tbKeyHeld  = false
+    local TB = "Aim/TB/"
+    -- Preserve the previous radius settings, whose old label implied aim movement.
+    if Values[TB .. "Magnetic FOV"] ~= nil then
+        Values[TB .. "Limit Target FOV"] = Values[TB .. "Magnetic FOV"]
+        Values[TB .. "Magnetic FOV"] = nil
+    end
+    if Values[TB .. "Magnetic Radius"] ~= nil then
+        Values[TB .. "Target FOV Radius"] = Values[TB .. "Magnetic Radius"]
+        Values[TB .. "Magnetic Radius"] = nil
+    end
+    local function tbNumber(name, default, low, high)
+        local value = Values[TB .. name]
+        if type(value) ~= "number" or value ~= value then return default end
+        return math.clamp(value, low, high)
+    end
+    local tbState = newTriggerState()
+    local tbStopped, tbFocused, tbHeldKey = false, true, nil
+    local tbPulse, tbPulseAt = nil, 0
+    local tbTools = setmetatable({}, {__mode = "k"})
+    local tbFriends = setmetatable({}, {__mode = "k"})
+    local tbGuiService = game:GetService("GuiService")
+
+    local function tbRelease()
+        if tbPulse then
+            local tool = tbPulse
+            tbPulse = nil
+            pcall(function() tool:Deactivate() end)
+        end
+    end
+    local function tbReset()
+        tbState:reset()
+        tbRelease()
+    end
+    local function tbBlockedByInput()
+        return not tbFocused or tbGuiService.MenuIsOpen
+            or (Values[TB .. "Pause While Typing"] ~= false and UserInputService:GetFocusedTextBox() ~= nil)
+    end
+    local function tbActive()
+        if tbStopped or __DES_DEAD[1] or not Values[TB .. "Triggerbot Enabled"] or tbBlockedByInput() then return false end
+        if Values[TB .. "Trigger Mode"] == "Hold" then
+            local key = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+            return key and tbHeldKey == key and UserInputService:IsKeyDown(key)
+        end
+        return true
+    end
+
+    local function tbFriend(player, now)
+        local cached = tbFriends[player]
+        if cached and (cached.pending or now < cached.expires) then return cached.value end
+        local request = {pending = true, expires = now + 30}
+        tbFriends[player] = request
+        -- Friendship lookup can yield; never stall/re-enter the firing loop.
+        task.spawn(function()
+            local ok, value = pcall(function() return lp:IsFriendsWith(player.UserId) end)
+            if tbStopped or __DES_DEAD[1] or tbFriends[player] ~= request then return end
+            request.pending = false
+            if ok then request.value = value end
+            request.expires = os.clock() + (ok and 30 or 5)
+        end)
+        return request.value
+    end
+
+    local function tbWeapon(character, now)
+        local tool = character:FindFirstChildWhichIsA("Tool")
+        if not tool or not tool.Enabled then return nil end
+        local info = tbTools[tool]
+        if not info or info.handle.Parent ~= tool or info.ammo.Parent ~= tool then
+            local handle = tool:FindFirstChild("Handle")
+            local ammo = tool:FindFirstChild("Ammo") or tool:FindFirstChild("ammo") or tool:FindFirstChild("AMMO")
+            if not handle or not handle:IsA("BasePart") or not ammo
+                or not (ammo:IsA("IntValue") or ammo:IsA("NumberValue")) then return nil end
+            info = {handle = handle, ammo = ammo, name = tool.Name:lower(), lastAmmo = ammo.Value}
+            tbTools[tool] = info
+        end
+        local cooldownValue = tool:FindFirstChild("ShootingCooldown")
+        local cooldown = cooldownValue and (cooldownValue:IsA("NumberValue") or cooldownValue:IsA("IntValue"))
+            and cooldownValue.Value or tool:GetAttribute("ShootingCooldown")
+        if type(cooldown) ~= "number" or cooldown ~= cooldown or cooldown < 0 or cooldown == math.huge then cooldown = 0.1 end
+        local interval = math.max(tbNumber("Shot Interval (ms)", 100, 30, 2000) / 1000, cooldown)
+        local ammoCount = info.ammo.Value
+        if ammoCount < info.lastAmmo then tbState:noteShot(tool, now, interval) end
+        info.lastAmmo = ammoCount
+        if ammoCount < 1 then return nil end
+        local allowed = Values[TB .. "Allowed Weapon"] or "Any"
+        if allowed ~= "Any" then
+            local name = info.name
+            local matches = (allowed == "Revolver" and name:find("revolver", 1, true))
+                or (allowed == "Double Barrel" and (name:find("double", 1, true) or name:find("barrel", 1, true)))
+                or (allowed == "Tactical" and name:find("tact", 1, true))
+            if not matches then return nil end
+        end
+        return tool, info, interval
+    end
+
+    local function tbPlayerFromPart(part)
+        local ancestor = part
+        while ancestor and ancestor ~= workspace do
+            if ancestor:IsA("Model") then
+                local player = Players:GetPlayerFromCharacter(ancestor)
+                if player then return player, ancestor end
+            end
+            ancestor = ancestor.Parent
+        end
+    end
+    local function tbCandidate(tool, info, now)
+        local player, character, part, aim
+        local silentActive = enabled() and targeting and saMethod() == "ShootGun"
+        if Values[TB .. "Use Silent Aim Target"] then
+            if not silentActive then return nil end
+            character, part, aim = target_char, target_part, target_pos
+            player = character and Players:GetPlayerFromCharacter(character)
+        else
+            part = mouse2.Target
+            if not part then return nil end
+            player, character = tbPlayerFromPart(part)
+            aim = mouse2.Hit.Position
+            if silentActive then
+                -- Validate the person/part the existing silent hook will actually use.
+                if character ~= target_char then return nil end
+                part, aim = target_part, target_pos
+            end
+        end
+        if not player or player == lp or not character or not part or not part:IsA("BasePart") then return nil end
+        if not isAlive(character) or (kochk() and isKOd(player)) then return nil end
+        if teamcheck() and lp.Team ~= nil and lp.Team == player.Team then return nil end
+        if friendchk() and tbFriend(player, now) ~= false then return nil end
+        if crewchk() and sameCrew(player) then return nil end
+        if Values[TB .. "Priority Only"] and (not STATUS or STATUS.get(player) ~= "enemy") then return nil end
+        if Values[TB .. "ForceField Check"] ~= false and character:FindFirstChildOfClass("ForceField") then return nil end
+        local region = Values[TB .. "Hit Region"] or "Any"
+        if region == "Head" and part.Name ~= "Head" then return nil end
+        if region == "Torso" and part.Name ~= "Torso" and part.Name ~= "UpperTorso" and part.Name ~= "LowerTorso" then return nil end
+        if Values[TB .. "Limit Target FOV"] then
+            local camera = workspace.CurrentCamera
+            if not camera then return nil end
+            -- WorldToScreenPoint and GetMouseLocation both include the GUI inset.
+            local screen, visible = camera:WorldToScreenPoint(aim)
+            if not visible or screen.Z <= 0 then return nil end
+            local radius = tbNumber("Target FOV Radius", 100, 10, 600)
+            if (Vector2.new(screen.X, screen.Y) - UserInputService:GetMouseLocation()).Magnitude > radius then return nil end
+        end
+        local context = shotContext(info.handle, character, part)
+        if not context then return nil end
+        context.range = math.min(context.range, tbNumber("Max Distance", 500, 1, 1000))
+        if not validatedTargetHit(context, aim) then return nil end
+        return {player = player, character = character, tool = tool}
+    end
+
+    local tbOwnBlockingFlags = {"K.O", "Dead", "Reload", "Cuff", "Shop", "Attacking", "eating/drinking"}
+    local function tbStep()
+        local now = os.clock()
+        if tbPulse and now > tbPulseAt then tbRelease() end
+        if not tbActive() then tbReset(); return end
+        local character = lp.Character
+        if not character or not isAlive(character) or _G.GUN_COMBAT_TOGGLE then tbReset(); return end
+        local effects = character:FindFirstChild("BodyEffects")
+        if effects then
+            for _, name in ipairs(tbOwnBlockingFlags) do
+                local flag = effects:FindFirstChild(name)
+                if flag and flag:IsA("BoolValue") and flag.Value then tbReset(); return end
+            end
+        end
+        local tool, info, interval = tbWeapon(character, now)
+        if not tool then tbReset(); return end
+        local candidate = tbCandidate(tool, info, now)
+        local mode = Values[TB .. "Trigger Mode"] or "Toggle"
+        local policy = mode .. ":" .. tostring(Values[TB .. "Use Silent Aim Target"] == true)
+            .. ":" .. (Values[TB .. "Hit Region"] or "Any")
+        if not tbState:ready(now, candidate, policy, tbNumber("Delay (ms)", 100, 0, 1000) / 1000,
+            Values[TB .. "Single Shot per Target"] == true) then return end
+        -- All eligibility checks above happen in this same non-yielding frame.
+        local ok, err = pcall(function() tool:Activate() end)
+        if ok then
+            tbState:consume(now, tool, interval)
+            tbPulse, tbPulseAt = tool, now
+        else
+            tbState:noteShot(tool, now, interval)
+            error("Tool activation failed: " .. tostring(err))
+        end
+    end
+    local tbLastWarning = -math.huge
+    track(RunService.Heartbeat:Connect(function()
+        if tbStopped or __DES_DEAD[1] then tbReset(); return end
+        local ok, err = pcall(tbStep)
+        if not ok then
+            tbReset()
+            if os.clock() - tbLastWarning > 5 then
+                tbLastWarning = os.clock()
+                warn("[EXORA] Trigger paused:", err)
+            end
+        end
+    end))
+
+    track(UserInputService.InputBegan:Connect(function(input, processed)
+        if tbStopped or __DES_DEAD[1] or processed or tbBlockedByInput() then return end
+        local key = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
+        if key and input.KeyCode == key then
+            tbHeldKey = key
+            if (Values[TB .. "Trigger Mode"] or "Toggle") == "Toggle" and Values[TB .. "Hotkey Enable"] then
+                Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
+                tbReset()
+            end
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.KeyCode == tbHeldKey then
+            tbHeldKey = nil
+            if Values[TB .. "Trigger Mode"] == "Hold" then tbReset() end
+        end
+    end))
+    track(UserInputService.WindowFocusReleased:Connect(function()
+        tbFocused, tbHeldKey = false, nil
+        tbReset()
+    end))
+    track(UserInputService.WindowFocused:Connect(function() tbFocused = true; tbReset() end))
+    track(UserInputService.TextBoxFocused:Connect(function()
+        if Values[TB .. "Pause While Typing"] ~= false then tbHeldKey = nil; tbReset() end
+    end))
 
     local tbFovCircle
     pcall(function()
-        tbFovCircle               = Drawing.new("Circle")
-        tbFovCircle.Visible       = false
-        tbFovCircle.Thickness     = 2
-        tbFovCircle.NumSides      = 48
-        tbFovCircle.Color         = Color3.fromRGB(255, 255, 255)
-        tbFovCircle.Filled        = false
-        tbFovCircle.Transparency  = 0.35
+        tbFovCircle = Drawing.new("Circle")
+        tbFovCircle.Visible = false
+        tbFovCircle.Thickness = 2
+        tbFovCircle.NumSides = 48
+        tbFovCircle.Color = Color3.fromRGB(255, 255, 255)
+        tbFovCircle.Filled = false
+        tbFovCircle.Transparency = 0.35
     end)
-
     track(RunService.RenderStepped:Connect(function()
-        if __DES_DEAD[1] then return end
         if not tbFovCircle then return end
-        if tbEnabled() and tbMagnetic() then
+        local visible = not tbStopped and not __DES_DEAD[1] and Values[TB .. "Triggerbot Enabled"]
+            and Values[TB .. "Limit Target FOV"] and not tbBlockedByInput()
+        tbFovCircle.Visible = visible == true
+        if visible then
             tbFovCircle.Position = UserInputService:GetMouseLocation()
-            tbFovCircle.Radius   = tbMagRadius()
-            tbFovCircle.Visible  = true
-        else
-            tbFovCircle.Visible = false
+            tbFovCircle.Radius = tbNumber("Target FOV Radius", 100, 10, 600)
         end
     end))
 
-    local function tbGetTarget()
-        local t = mouse2.Target
-        if not t then return nil end
-        local char = t:FindFirstAncestorOfClass("Model")
-        if not char then return nil end
-        local p = Players:GetPlayerFromCharacter(char)
-        if not p or p == lp then return nil end
-        if tbPriorityOnly() then
-            if not STATUS or STATUS.get(p) ~= "enemy" then return nil end
-        end
-        if tbFFCheck() and char:FindFirstChildOfClass("ForceField") then return nil end
-        if not isAlive(char) then return nil end
-        if kochk() and isKOd(p) then return nil end
-        local lc = lp.Character
-        if lc then
-            local myRoot = lc:FindFirstChild("HumanoidRootPart")
-            local tRoot  = char:FindFirstChild("HumanoidRootPart")
-            if myRoot and tRoot and (myRoot.Position - tRoot.Position).Magnitude > tbMaxDist() then return nil end
-        end
-        if wallchk() and wallBlocked(char) then return nil end
-        if gunchk() and not lpHasGun() then return nil end
-        if tbMagnetic() then
-            local cam = workspace.CurrentCamera
-            local mousePos = UserInputService:GetMouseLocation()
-            local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-            if part then
-                local sc, on = cam:WorldToViewportPoint(part.Position)
-                if not on or sc.Z <= 0 then return nil end
-                local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
-                if d > tbMagRadius() then return nil end
-            end
-        end
-        local wpn = tbAllowedWpn()
-        if wpn ~= "Any" then
-            local lc2 = lp.Character
-            local tool = lc2 and lc2:FindFirstChildWhichIsA("Tool")
-            local n = tool and tool.Name:lower() or ""
-            local ok = (wpn == "Revolver"     and n:find("revolver",1,true)) or
-                       (wpn == "Double Barrel" and (n:find("double",1,true) or n:find("barrel",1,true))) or
-                       (wpn == "Tactical"      and (n:find("tactical",1,true) or n:find("tact",1,true)))
-            if not ok then return nil end
-        end
-        return p
+    -- Only a game-supplied killer tag can identify the killer. Proximity cannot.
+    local tbLifeConnections = {}
+    local function tbDisconnectLife()
+        for _, connection in ipairs(tbLifeConnections) do connection:Disconnect() end
+        table.clear(tbLifeConnections)
     end
-
-    local function tbGetTool()
-        local char = lp.Character
-        if not char then return nil end
-        local tool = char:FindFirstChildWhichIsA("Tool")
-        if not tool then return nil end
-        if gunchk() then
-            local n = tool.Name:lower()
-            for _, kw in ipairs(MELEE_FOOD) do
-                if n:find(kw, 1, true) then return nil end
-            end
-        end
-        return tool
-    end
-
-    track(RunService.Heartbeat:Connect(function()
-        if __DES_DEAD[1] then return end
-        if not tbEnabled() then return end
-        if tbMode() == "Hold" and not tbKeyHeld then return end
-        local now = tick()
-        local delay = tbDelay()
-        if now - tbLastFire < delay then return end
-        if not tbGetTarget() then return end
-        local tool = tbGetTool()
-        if not tool then return end
-        tbLastFire = now
-        task.delay(delay, function()
-            if tbEnabled() and tbGetTarget() then tool:Activate() end
-        end)
-    end))
-
-    track(UserInputService.InputBegan:Connect(function(inp, gpe)
-        if __DES_DEAD[1] then return end
-        if gpe then return end
-        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
-        if tbkCode and inp.KeyCode == tbkCode then
-            tbKeyHeld = true
-            if tbMode() == "Toggle" and tbHotkeyEn() then
-                Values[TB .. "Triggerbot Enabled"] = not Values[TB .. "Triggerbot Enabled"]
-            end
-        end
-    end))
-    track(UserInputService.InputEnded:Connect(function(inp)
-        if __DES_DEAD[1] then return end
-        local tbkCode = keyOf(Values[TB .. "Triggerbot Key"] or "Z")
-        if tbkCode and inp.KeyCode == tbkCode then tbKeyHeld = false end
-    end))
-
-    -- kill tracking
-    local tbLastHp     = 100
-    local tbDead       = false
-    local tbKillerSnap = nil
-
-    track(RunService.Heartbeat:Connect(function()
-        if __DES_DEAD[1] then return end
-        if not tbKillTrack() then return end
-        local char = lp.Character
-        if not char then return end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum then return end
-        local hp = hum.Health
-
-        if not tbDead and hp < 3 and tbLastHp > 10 then
-            tbDead = true
-            local myRoot = char:FindFirstChild("HumanoidRootPart")
-            if myRoot then
-                local best, bd = nil, math.huge
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p == lp then continue end
-                    local pc = p.Character
-                    local pr = pc and pc:FindFirstChild("HumanoidRootPart")
-                    if not pr then continue end
-                    local d = (myRoot.Position - pr.Position).Magnitude
-                    if d < bd then best = p; bd = d end
+    local function tbBindLife(character)
+        tbHeldKey = nil
+        tbReset()
+        tbDisconnectLife()
+        local boundHumanoid
+        local function bind(humanoid)
+            if boundHumanoid or not humanoid:IsA("Humanoid") then return end
+            boundHumanoid = humanoid
+            table.insert(tbLifeConnections, humanoid.Died:Connect(function()
+                tbReset()
+                if tbStopped or __DES_DEAD[1] or not Values[TB .. "Kill Tracking"] or not STATUS then return end
+                local tag = humanoid:FindFirstChild("creator") or humanoid:FindFirstChild("Creator")
+                local killer = tag and tag:IsA("ObjectValue") and tag.Value
+                if killer and killer:IsA("Model") then killer = Players:GetPlayerFromCharacter(killer) end
+                if killer and killer:IsA("Player") and killer ~= lp and killer.Parent == Players then
+                    STATUS.set(killer, "enemy")
                 end
-                if best then tbKillerSnap = best end
-            end
+            end))
         end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then bind(humanoid) end
+        table.insert(tbLifeConnections, character.ChildAdded:Connect(bind))
+        table.insert(tbLifeConnections, character.ChildRemoved:Connect(function(child)
+            if child:IsA("Tool") then tbReset() end
+        end))
+    end
+    track(lp.CharacterAdded:Connect(tbBindLife))
+    if lp.Character then tbBindLife(lp.Character) end
+    track({Disconnect = function()
+        tbStopped = true
+        tbHeldKey = nil
+        tbState:stop()
+        tbRelease()
+        tbDisconnectLife()
+        table.clear(tbTools)
+        table.clear(tbFriends)
+        if tbFovCircle then pcall(function() tbFovCircle:Remove() end); tbFovCircle = nil end
+    end})
 
-        if tbDead and hp > 50 then
-            tbDead = false
-            if tbKillerSnap then
-                if STATUS then STATUS.set(tbKillerSnap, "enemy") end
-                tbKillerSnap = nil
-            end
-        end
+    end
 
-        tbLastHp = hp
-    end))
-
-    track({ Disconnect = function()
-        if tbFovCircle then pcall(function() tbFovCircle:Remove() end) end
-    end })
 end
 
 -- ---------------------------------------------------------------- loader + start
@@ -1286,3 +1476,6 @@ local steps = {
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
 end
+
+
+
