@@ -210,7 +210,6 @@ local function features(ctx)
     local just_fired     = false
     local snapshot_pos  = Vector3.zero
     local snapshot_fwd  = Vector3.zAxis
-    local pendingBeamPos = {}
     local function fireShot()
         if target_pos == Vector3.zero then
             just_fired = false; snapshot_pos = Vector3.zero
@@ -428,28 +427,119 @@ local function features(ctx)
 
     -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
-    track(workspace.DescendantAdded:Connect(function(obj)
-        if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
-        if not enabled() then return end
-        if #pendingBeamPos == 0 then return end
-        local beamPos = table.remove(pendingBeamPos, 1)
-        if beamPos == Vector3.zero then return end
-        task.defer(function()
-            if not obj.Parent then return end
-            local att0 = obj.Attachment0; local att1 = obj.Attachment1
-            if not (att0 and att1) then return end
-            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            if not myRoot then return end
-            if (att0.WorldPosition - myRoot.Position).Magnitude > 20 then return end
-            local newAtt = Instance.new("Attachment")
-            newAtt.Parent = workspace.Terrain
-            newAtt.WorldPosition = beamPos
-            obj.Attachment1 = newAtt
-            task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
-        end)
-    end))
+    -- Match local visual rays to redirected results in either creation order.
+    -- No global FIFO: another player's ray cannot consume a local pellet.
+    local visualShots, visualBeams = {}, {}
+    local VISUAL_TTL, VISUAL_LIMIT = 0.4, 128
+    local visualStopped = false
 
-    -- в”Ђв”Ђ mouse remote + gun hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+    local function clearVisualShots()
+        table.clear(visualShots)
+        table.clear(visualBeams)
+    end
+
+    local function resultPosition(result)
+        if typeof(result) == "Vector3" then return result end
+        if typeof(result) == "RaycastResult" then return result.Position end
+        if type(result) ~= "table" then return nil end
+        for _, key in ipairs({"Result1", "Position", "HitPos", "AimPosition"}) do
+            if typeof(result[key]) == "Vector3" then return result[key] end
+        end
+        return nil
+    end
+
+    local function ownRay(beam)
+        local char = lp.Character
+        local ray = beam.Parent
+        while ray and ray ~= workspace do
+            if ray.Name:find("BULLET_RAYS", 1, true) then
+                -- OwnerCharacter is set by GunHandler before parenting the ray.
+                if char and ray:GetAttribute("OwnerCharacter") == char.Name then
+                    return ray
+                end
+                return nil
+            end
+            ray = ray.Parent
+        end
+        return nil
+    end
+
+    local function syncVisualShots()
+        if visualStopped or __DES_DEAD[1] then return end
+        if not enabled() or saMethod() ~= "ShootGun" then
+            clearVisualShots()
+            return
+        end
+        local now = os.clock()
+        for i = #visualShots, 1, -1 do
+            if now - visualShots[i].time > VISUAL_TTL then
+                table.remove(visualShots, i)
+            end
+        end
+        for i = #visualBeams, 1, -1 do
+            local candidate = visualBeams[i]
+            local beam = candidate.beam
+            if not beam.Parent or now - candidate.time > VISUAL_TTL then
+                table.remove(visualBeams, i)
+                continue
+            end
+            local ray = ownRay(beam)
+            local a0, a1 = beam.Attachment0, beam.Attachment1
+            if not (ray and a0 and a1) then continue end
+            local bestIndex, bestError = nil, math.huge
+            for j, shot in ipairs(visualShots) do
+                local endpointError = (a1.WorldPosition - shot.from).Magnitude
+                local originMatches = not shot.origin
+                    or (a0.WorldPosition - shot.origin).Magnitude <= 6
+                if originMatches and endpointError <= 0.5 and endpointError < bestError then
+                    bestIndex, bestError = j, endpointError
+                end
+            end
+            if bestIndex then
+                local shot = visualShots[bestIndex]
+                -- Parent to the ray so the endpoint shares its full lifetime.
+                -- Do not move attachments shared by other effects.
+                local endpoint = Instance.new("Attachment")
+                endpoint.Name = "EXORA_VisualEndpoint"
+                endpoint.Parent = ray
+                endpoint.WorldPosition = shot.to
+                beam.Attachment1 = endpoint
+                table.remove(visualShots, bestIndex)
+                table.remove(visualBeams, i)
+            end
+        end
+    end
+
+    local function queueVisualShot(original, redirected, handle)
+        local from = resultPosition(original)
+        if not from or typeof(redirected) ~= "Vector3" then return end
+        local origin
+        if typeof(handle) == "Instance" and handle:IsA("BasePart") then
+            local muzzle = handle:FindFirstChild("Muzzle")
+            origin = muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle.Position
+        end
+        visualShots[#visualShots + 1] = {
+            from = from, to = redirected, origin = origin, time = os.clock(),
+        }
+        if #visualShots > VISUAL_LIMIT then table.remove(visualShots, 1) end
+        syncVisualShots()
+    end
+
+    track(workspace.DescendantAdded:Connect(function(obj)
+        if visualStopped or __DES_DEAD[1] or not enabled() or saMethod() ~= "ShootGun" then return end
+        if not obj:IsA("Beam") or not ownRay(obj) then return end
+        visualBeams[#visualBeams + 1] = {beam = obj, time = os.clock()}
+        if #visualBeams > VISUAL_LIMIT then table.remove(visualBeams, 1) end
+        -- Attachments may be assigned after DescendantAdded; Heartbeat retries.
+        syncVisualShots()
+    end))
+    track(RunService.Heartbeat:Connect(syncVisualShots))
+    track(lp.CharacterAdded:Connect(clearVisualShots))
+    track({Disconnect = function()
+        visualStopped = true
+        clearVisualShots()
+    end})
+
 
     local mouse_remote = nil
     local mouse_arg    = nil
@@ -513,6 +603,7 @@ local function features(ctx)
             -- redirect one pellet entry; handles plain tables AND read-only RaycastResult userdata
             local function redirectPellet(arr, i)
                 local b = arr[i]
+                local originalPos = resultPosition(b)
                 local t
                 if type(b) == "table" then
                     t = b
@@ -522,6 +613,7 @@ local function features(ctx)
                     arr[i] = t
                 end
                 if t then
+                    queueVisualShot(originalPos, target_pos, args[2])
                     t.Result1    = target_pos;  t.Result2  = target_part;  t.Result3   = -dir
                     t.Position   = target_pos;  t.Instance = target_part;  t.Normal    = -dir
                     t.HitPos     = target_pos;  t.HitPart  = target_part;  t.HitNormal = -dir
@@ -533,7 +625,7 @@ local function features(ctx)
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
                 if cluster() then
                     -- Cluster Pellets ON: all pellets stacked on one point
-                    for i in ipairs(args[4]) do redirectPellet(args[4], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
+                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
                 else
                     -- Cluster Pellets OFF (default): preserve the game's original spread
                     -- pattern, just re-centred on the target instead of where the player aimed.
@@ -556,10 +648,10 @@ local function features(ctx)
                             args[4][i] = t
                         end
                         if t then
-                            local offset = (count > 0 and typeof(b.AimPosition) == "Vector3")
+                            local offset = (count > 0 and type(b) == "table" and typeof(b.AimPosition) == "Vector3")
                                 and (b.AimPosition - centerAim) or Vector3.zero
                             local pPos = target_pos + offset
-                            pendingBeamPos[#pendingBeamPos+1] = pPos
+                            queueVisualShot(b, pPos, args[2])
                             local pDir = (pPos - origin).Unit
                             t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
                             t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
@@ -578,7 +670,7 @@ local function features(ctx)
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
                 args[4] = target_pos
-                for i in ipairs(args[5]) do redirectPellet(args[5], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
+                for i in ipairs(args[5]) do redirectPellet(args[5], i) end
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -588,8 +680,8 @@ local function features(ctx)
             end
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
+                queueVisualShot(args[5], target_pos, args[2])
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                pendingBeamPos[#pendingBeamPos+1] = target_pos
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -598,8 +690,8 @@ local function features(ctx)
                 return old_nc(self, table.unpack(args, 1, args.n))
             end
             if isBackdoor and typeof(args[5]) == "Vector3" then
+                queueVisualShot(args[5], target_pos, args[2])
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
-                pendingBeamPos[#pendingBeamPos+1] = target_pos
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -1145,7 +1237,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local LAST_UPDATE = "08.12.2025"
+local LAST_UPDATE = "88.12.2025"
 
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
@@ -1158,5 +1250,3 @@ local steps = {
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
 end
-
-
