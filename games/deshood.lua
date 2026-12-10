@@ -176,29 +176,59 @@ local function features(ctx)
             if part then
                 local sz = part.Size
                 for _, f in ipairs(FRAC_OFFSETS) do
-                    table.insert(ptCache, { part = part, offset = Vector3.new(sz.X*f.X, sz.Y*f.Y, sz.Z*f.Z) })
+                    table.insert(ptCache, { part = part, off = CFrame.new(sz.X * f.X, sz.Y * f.Y, sz.Z * f.Z) })
                 end
             end
         end
         return ptCache
     end
 
-    local function getClosestPoint(char, screenPos)
+    -- The N sample points closest to the click (instead of the single closest one): that is what the pellets of a shot are
+    -- spread over, so the volley lands as a pattern on the body around the click instead of a guaranteed hit on one point.
+    local SPREAD_TAKE = 200        -- never look at more than ~200 points
+    local SPREAD_PER_PART = 14     -- and never take more than this from one body part (so a volley covers the whole body)
+
+    -- where the shot was fired on screen: under the cursor, or the screen centre with shift-lock / first person
+    local function clickScreenPos()
+        if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+            return Vector2.new(workspace.CurrentCamera.ViewportSize.X / 2, workspace.CurrentCamera.ViewportSize.Y / 2)
+        end
+        return UserInputService:GetMouseLocation()
+    end
+
+    local function nearestPoints(char, screenPos, n, perPartCap)
         local cam  = workspace.CurrentCamera
         local root = char:FindFirstChild("HumanoidRootPart")
         local vel  = root and root.AssemblyLinearVelocity or Vector3.zero
         local pred = prediction()
         local pts  = getPoints(char)
-        local bestD, bestPos, bestPart = math.huge, nil, nil
-        for _, pt in ipairs(pts) do
-            local wpos = (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred
+        local scored = {}
+        for i = 1, math.min(#pts, SPREAD_TAKE) do
+            local pt = pts[i]
+            local wpos = (pt.part.CFrame * pt.off).Position + vel * pred
             local sc, on = cam:WorldToViewportPoint(wpos)
-            if on then
-                local d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude
-                if d < bestD then bestD = d; bestPos = wpos; bestPart = pt.part end
+            if on and sc.Z > 0 then
+                scored[#scored + 1] = { d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude, pos = wpos, part = pt.part }
             end
         end
-        return bestPos, bestPart
+        table.sort(scored, function(a, b) return a.d < b.d end)
+        local out, perPart = {}, {}
+        for _, e in ipairs(scored) do
+            local key = e.part
+            local c = perPart[key] or 0
+            if c < (perPartCap or SPREAD_PER_PART) then
+                perPart[key] = c + 1
+                out[#out + 1] = e
+                if #out >= (n or 200) then break end
+            end
+        end
+        return out
+    end
+
+    local function getClosestPoint(char, screenPos)
+        local best = nearestPoints(char, screenPos, 1)[1]
+        if best then return best.pos, best.part end
+        return nil
     end
 
     -- в”Ђв”Ђ targeting state в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -384,24 +414,13 @@ local function features(ctx)
         if t and t.Character then
             local char = t.Character
             target_char = char
-            if scatter() then
-                local sp = proximity() and mousePos or Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
-                local pos, part = getClosestPoint(char, sp)
-                if pos then
-                    target_pos = pos; target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
-                    return
-                end
-            else
-                local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-                local root = char:FindFirstChild("HumanoidRootPart")
-                if part then
-                    local vel = root and root.AssemblyLinearVelocity or Vector3.zero
-                    target_pos = part.Position + vel * prediction()
-                    target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
-                    return
-                end
+            -- Both modes take the sample point nearest to the click (the head used to be taken blindly, which is what made every
+            -- shot a guaranteed head hit). Scatter only decides how the pellets are spread in the __namecall hook.
+            local pos, part = getClosestPoint(char, clickScreenPos())
+            if pos then
+                target_pos = pos; target_part = part; targeting = true
+                if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
+                return
             end
         end
         targeting = false; target_char = nil; target_pos = Vector3.zero; target_part = nil
@@ -587,8 +606,11 @@ local function features(ctx)
             local origin = workspace.CurrentCamera.CFrame.Position
             local dir    = (target_pos - origin).Unit
 
-            -- redirect one pellet entry; handles plain tables AND read-only RaycastResult userdata
-            local function redirectPellet(arr, i)
+            -- redirect one pellet to ITS OWN point (pPos) on its own body part (pPart) — that is what makes the shot a spread
+            -- instead of every pellet landing on one guaranteed point. Handles plain tables AND read-only RaycastResult userdata.
+            local function redirectPellet(arr, i, pPos, pPart)
+                pPos  = pPos or target_pos
+                pPart = pPart or target_part
                 local b = arr[i]
                 local t
                 if type(b) == "table" then
@@ -599,58 +621,55 @@ local function features(ctx)
                     arr[i] = t
                 end
                 if t then
-                    t.Result1    = target_pos;  t.Result2  = target_part;  t.Result3   = -dir
-                    t.Position   = target_pos;  t.Instance = target_part;  t.Normal    = -dir
-                    t.HitPos     = target_pos;  t.HitPart  = target_part;  t.HitNormal = -dir
-                    t.AimPosition = target_pos
+                    local pDir = (pPos - origin).Unit
+                    t.Result1    = pPos;   t.Result2  = pPart;  t.Result3   = -pDir
+                    t.Position   = pPos;   t.Instance = pPart;  t.Normal    = -pDir
+                    t.HitPos     = pPos;   t.HitPart  = pPart;  t.HitNormal = -pDir
+                    t.AimPosition = pPos
                 end
+            end
+
+            -- the points the pellets of THIS shot are spread over: the nearest body sample points to the click, on the target.
+            -- (no "one guaranteed pellet": every pellet gets its own point)
+            local CLUSTER_RADIUS = 48   -- px: how tight "Cluster Pellets" keeps the bunch around the click
+
+            local function spreadPoints(n)
+                local click = clickScreenPos()
+                n = math.max(n, 1)
+                -- "Scatter (200 pts)" ON  = the volley covers the whole body (max N points per part)
+                -- "Scatter (200 pts)" OFF = nearest N points regardless of the part
+                local pts = nearestPoints(target_char, click, n, scatter() and SPREAD_PER_PART or SPREAD_TAKE)
+                if cluster() then
+                    -- "Cluster Pellets" ON = keep only the points close to the click, i.e. a tight bunch (still several points)
+                    local cam, near = workspace.CurrentCamera, {}
+                    for _, e in ipairs(pts) do
+                        local sc, on = cam:WorldToViewportPoint(e.pos)
+                        if on and (Vector2.new(sc.X, sc.Y) - click).Magnitude <= CLUSTER_RADIUS then near[#near + 1] = e end
+                    end
+                    if #near > 0 then pts = near end
+                end
+                if #pts == 0 then return nil end
+                return pts
             end
 
             -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
             if (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                if cluster() then
-                    -- Cluster Pellets ON: all pellets stacked on one point
-                    -- ONE queue entry for the whole shot: every pellet of this volley landed on the same point, so a per-pellet entry
-                    -- would shift the following beams of the same shot onto each other's positions
-                    for i in ipairs(args[4]) do redirectPellet(args[4], i) end
-                    pushShot(target_pos)   -- the whole volley landed on this one point
-                else
-                    -- Cluster Pellets OFF (default): preserve the game's original spread
-                    -- pattern, just re-centred on the target instead of where the player aimed.
-                    local shotPoints = {}   -- one end point per pellet of this volley (the game's spread, re-centred)
-                    local centerAim = Vector3.zero
-                    local count = 0
-                    for _, b in ipairs(args[4]) do
-                        if type(b) == "table" and typeof(b.AimPosition) == "Vector3" then
-                            centerAim = centerAim + b.AimPosition
-                            count = count + 1
-                        end
+                local pts = spreadPoints(#args[4])
+                local shotPoints = {}
+                if pts then
+                    -- every pellet goes to its OWN nearest point around the click (the pellets share the N nearest points when
+                    -- there are more pellets than points)
+                    for i = 1, #args[4] do
+                        local p = pts[(i - 1) % #pts + 1]
+                        redirectPellet(args[4], i, p.pos, p.part)
+                        shotPoints[#shotPoints + 1] = p.pos
                     end
-                    if count > 0 then centerAim = centerAim / count end
-
-                    for i, b in ipairs(args[4]) do
-                        local t
-                        if type(b) == "table" then
-                            t = b
-                        elseif typeof(b) == "RaycastResult" then
-                            t = { Distance = b.Distance, Material = b.Material }
-                            args[4][i] = t
-                        end
-                        if t then
-                            local offset = (count > 0 and typeof(b.AimPosition) == "Vector3")
-                                and (b.AimPosition - centerAim) or Vector3.zero
-                            local pPos = target_pos + offset
-                            shotPoints[#shotPoints + 1] = pPos
-                            local pDir = (pPos - origin).Unit
-                            t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
-                            t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
-                            t.HitPos = pPos; t.HitPart = target_part; t.HitNormal = -pDir
-                            t.AimPosition = pPos
-                        end
+                else
+                    for i in ipairs(args[4]) do
+                        redirectPellet(args[4], i)
+                        shotPoints[#shotPoints + 1] = target_pos
                     end
                 end
-                -- the spread volley is one shot: its beams keep the game's spread, just centred on the target, so the end points are
-                -- handed over as one group and shared by that shot's beams
                 pushShot(target_pos, shotPoints)
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
@@ -662,8 +681,21 @@ local function features(ctx)
             -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
                 args[4] = target_pos
-                for i in ipairs(args[5]) do redirectPellet(args[5], i) end
-                pushShot(target_pos)
+                local pts = spreadPoints(#args[5])
+                local shotPoints = {}
+                if pts then
+                    for i = 1, #args[5] do
+                        local p = pts[(i - 1) % #pts + 1]
+                        redirectPellet(args[5], i, p.pos, p.part)
+                        shotPoints[#shotPoints + 1] = p.pos
+                    end
+                else
+                    for i in ipairs(args[5]) do
+                        redirectPellet(args[5], i)
+                        shotPoints[#shotPoints + 1] = target_pos
+                    end
+                end
+                pushShot(target_pos, shotPoints)
                 local mult = dmgMult()
                 if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
                 if rapidfire() then
@@ -673,6 +705,7 @@ local function features(ctx)
             end
             -- path 2: single-bullet guns (revolver, tactical, etc.)
             if isShootGun and typeof(args[5]) == "Vector3" then
+                -- a single-bullet gun has nothing to spread: it takes the nearest point to the click (see getClosestPoint)
                 args[5] = target_pos; args[6] = target_part; args[7] = -dir
                 pushShot(target_pos)
                 local mult = dmgMult()
