@@ -432,6 +432,7 @@ local function features(ctx)
     local visualShots, visualBeams = {}, {}
     local VISUAL_TTL, VISUAL_LIMIT = 0.4, 128
     local visualStopped = false
+    local visualLastWarning = -math.huge
 
     local function clearVisualShots()
         table.clear(visualShots)
@@ -472,8 +473,21 @@ local function features(ctx)
         end
         local now = os.clock()
         for i = #visualShots, 1, -1 do
-            if now - visualShots[i].time > VISUAL_TTL then
+            local shot = visualShots[i]
+            if now - shot.time > VISUAL_TTL then
                 table.remove(visualShots, i)
+            elseif not shot.originResolved then
+                shot.originResolved = true
+                -- Instance methods must run outside the FireServer namecall hook.
+                -- Nested namecalls can replace the method used by old_nc.
+                local ok, origin = pcall(function()
+                    local handle = shot.handle
+                    if typeof(handle) ~= "Instance" or not handle:IsA("BasePart") then return nil end
+                    local muzzle = handle:FindFirstChild("Muzzle")
+                    return muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle.Position
+                end)
+                if ok then shot.origin = origin end
+                shot.handle = nil
             end
         end
         for i = #visualBeams, 1, -1 do
@@ -511,18 +525,15 @@ local function features(ctx)
     end
 
     local function queueVisualShot(original, redirected, handle)
+        if visualStopped or __DES_DEAD[1] then return end
         local from = resultPosition(original)
         if not from or typeof(redirected) ~= "Vector3" then return end
-        local origin
-        if typeof(handle) == "Instance" and handle:IsA("BasePart") then
-            local muzzle = handle:FindFirstChild("Muzzle")
-            origin = muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle.Position
-        end
+        -- Only capture data here. Do not call Instance methods, render, or yield:
+        -- this function runs before old_nc forwards the original FireServer.
         visualShots[#visualShots + 1] = {
-            from = from, to = redirected, origin = origin, time = os.clock(),
+            from = from, to = redirected, handle = handle, time = os.clock(),
         }
         if #visualShots > VISUAL_LIMIT then table.remove(visualShots, 1) end
-        syncVisualShots()
     end
 
     track(workspace.DescendantAdded:Connect(function(obj)
@@ -530,10 +541,18 @@ local function features(ctx)
         if not obj:IsA("Beam") or not ownRay(obj) then return end
         visualBeams[#visualBeams + 1] = {beam = obj, time = os.clock()}
         if #visualBeams > VISUAL_LIMIT then table.remove(visualBeams, 1) end
-        -- Attachments may be assigned after DescendantAdded; Heartbeat retries.
-        syncVisualShots()
+        -- Attachments may be assigned after DescendantAdded; Heartbeat resolves them.
     end))
-    track(RunService.Heartbeat:Connect(syncVisualShots))
+    track(RunService.Heartbeat:Connect(function()
+        local ok, err = pcall(syncVisualShots)
+        if not ok then
+            clearVisualShots()
+            if os.clock() - visualLastWarning > 5 then
+                visualLastWarning = os.clock()
+                warn("[EXORA] Visual sync skipped:", err)
+            end
+        end
+    end))
     track(lp.CharacterAdded:Connect(clearVisualShots))
     track({Disconnect = function()
         visualStopped = true
@@ -1237,7 +1256,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local LAST_UPDATE = "88.12.2025"
+local LAST_UPDATE = "08.12.2025"
 
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
