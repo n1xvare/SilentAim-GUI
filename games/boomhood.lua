@@ -603,11 +603,23 @@ local function features(ctx)
 
     -- ---------- targeting engine ----------
     local candByModel, cands, candAt, npcs, npcAt = {}, {}, -1, {}, -1e9
-    local friend = {}
+    local friend = setmetatable({}, {__mode = "k"})
+    local friendsStopped = false
+    track({Disconnect = function() friendsStopped = true; table.clear(friend) end})
     local function isFriend(p)
-        local v = friend[p]
-        if v == nil then local ok, r = pcall(lp.IsFriendsWith, lp, p.UserId); v = ok and r or false; friend[p] = v end
-        return v
+        local now = os.clock()
+        local entry = friend[p]
+        if entry and (entry.pending or now < entry.expires) then return entry.value ~= false end
+        entry = {pending = true, expires = now + 30}
+        friend[p] = entry
+        task.spawn(function()
+            local ok, result = pcall(lp.IsFriendsWith, lp, p.UserId)
+            if friendsStopped or friend[p] ~= entry then return end
+            entry.pending = false
+            if ok then entry.value = result end
+            entry.expires = os.clock() + (ok and 30 or 5)
+        end)
+        return true -- Do not fire while an Ignore Friends lookup is pending.
     end
     -- "teammate" now means a friendly player (your own list, Roblox friends, or the game's teams - see Targeting > Players)
     local function sameTeam(p) return (STATUS.get(p)) == "friendly" end
@@ -908,6 +920,62 @@ local function features(ctx)
     local okBind = pcall(function() RunService:BindToRenderStep("ExoraAim", Enum.RenderPriority.Camera.Value + 1, aimStep) end)
     if okBind then track({ Disconnect = function() pcall(function() RunService:UnbindFromRenderStep("ExoraAim") end) end }) end
 
+    -- Validate from the actual weapon origin on every shot, independently of camera visibility.
+    F.shotFocused = true
+    track(UIS.WindowFocusReleased:Connect(function() F.shotFocused = false end))
+    track(UIS.WindowFocused:Connect(function() F.shotFocused = true end))
+    function F.shotInputBlocked()
+        return not F.shotFocused or UIS:GetFocusedTextBox() ~= nil
+            or game:GetService("GuiService").MenuIsOpen or F.suspended()
+    end
+    function F.shotRange(tool, requested, configured)
+        local value = tool and tool:FindFirstChild("Range")
+        local limit = value and (value:IsA("NumberValue") or value:IsA("IntValue")) and value.Value
+            or (tool and tool:GetAttribute("Range"))
+        if type(limit) ~= "number" or limit ~= limit or limit <= 0 or limit == math.huge then return nil end
+        if requested ~= nil and (type(requested) ~= "number" or requested <= 0) then return nil end
+        for _, n in ipairs({requested or limit, configured or limit}) do
+            if type(n) ~= "number" or n ~= n or n == math.huge then return nil end
+            if n > 0 then limit = math.min(limit, n) end
+        end
+        return limit
+    end
+    function F.shotOrigin(tool)
+        local handle = tool and tool:FindFirstChild("Handle")
+        local muzzle = handle and handle:FindFirstChild("Muzzle")
+        return muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or nil
+    end
+    function F.shotValid(tool, c, part, origin, limit)
+        local ch = lp.Character
+        local ownHum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if not ch or not ownHum or ownHum.Health <= 0 or F.downed(ch) or reloading() then return false end
+        if not tool or tool.Parent ~= ch or not tool.Enabled or not c or not c.model.Parent
+            or not c.hum.Parent or c.hum.Health <= 0 or (c.plr and c.plr.Character ~= c.model)
+            or not part or not part:IsDescendantOf(c.model) or not staticOk(c.model, c.hum, c.plr) then return false end
+        if typeof(origin) ~= "Vector3" or not limit then return false end
+        local direction = part.Position - origin
+        local distance = direction.Magnitude
+        if distance ~= distance or distance < 0.001 or distance > limit then return false end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.IgnoreWater = true
+        local excluded = junk(); excluded[#excluded + 1] = ch; excluded[#excluded + 1] = c.model
+        for skipped = 0, 8 do
+            params.FilterDescendantsInstances = excluded
+            local hit = workspace:Raycast(origin, direction, params)
+            if not hit then return true end
+            local p = hit.Instance
+            if not p:IsA("BasePart") or p.CanCollide or p.Transparency < 0.95 or skipped == 8 then return false end
+            local ancestor = p.Parent
+            while ancestor and ancestor ~= workspace do
+                if ancestor:IsA("Model") and ancestor:FindFirstChildOfClass("Humanoid") then return false end
+                ancestor = ancestor.Parent
+            end
+            excluded[#excluded + 1] = p
+        end
+        return false
+    end
+
     -- ---------- silent aim (Boom Hood) ----------
     -- The gun script asks GunModule.getAim(origin, range) for the shot direction (normally the cursor). While silent aim has a
     -- target we answer with "from the muzzle towards the target part", so the bullet really flies there and the camera never moves.
@@ -921,8 +989,7 @@ local function features(ctx)
             return require(mods:WaitForChild("GunModule", 5))
         end)
         if not (okm and type(GM) == "table" and type(GM.getAim) == "function") then warn("EXORA silent aim: GunModule not found"); return end
-        ENV.EXORA_GETAIM = ENV.EXORA_GETAIM or GM.getAim   -- the game's own function, kept across reloads
-        local orig = ENV.EXORA_GETAIM
+        local orig = GM.getAim
 
         local cur, lastP = nil, 0
         local rollAt, rollOk = 0, true
@@ -958,146 +1025,183 @@ local function features(ctx)
                 local wall = sil:get("Wall Check")
                 local e = pick({ maxDist = maxD, radius = sil:get("Silent FOV") or 160, noFov = true, needVis = wall and true or false,
                     noVis = not wall, part = sil:get("Hit Part") or "Head" }, now)
-                cur = e and { c = e.c, part = e.part } or nil
+                cur = e and { c = e.c, part = e.part, tool = gun } or nil
             end
             if cur and not (cur.c.root.Parent and cur.part.Parent and cur.c.hum.Health > 0) then cur = nil end
             if cur then sil.state = "LOCKED " .. cur.c.name end
         end
         track(RunService.Heartbeat:Connect(function() local ok, e = pcall(step); if not ok then warn("EXORA silent aim: " .. tostring(e)) end end))
 
-        local function wrapper(origin, range)
+        local function candidate(origin, range)
             local t = cur
-            if t and t.part.Parent then
-                local now = os.clock()
-                if now - rollAt > 0.25 then   -- one roll per shot (the gun script asks twice, a few ms apart)
-                    rollAt = now
-                    rollOk = math.random() * 100 < (sil:get("Hit Chance") or 100)
-                end
-                if rollOk then
-                    local v = t.part.Position - origin
-                    if v.Magnitude > 0.01 then return v.Unit, v.Magnitude end
-                end
+            if not sil:get("Enable Silent Aim") or F.shotInputBlocked() or not F.active(sil, true)
+                or not commonGate(sil, os.clock()) then return nil end
+            local gun = F.gun(lp.Character)
+            if not t or t.tool ~= gun or not t.part.Parent then return nil end
+            local limit = F.shotRange(gun, range, sil:get("Maximum Distance"))
+            local point, onScreen = cam:WorldToViewportPoint(t.part.Position)
+            if not onScreen or point.Z <= 0 or (V2(point.X, point.Y) - cursorPos()).Magnitude > (sil:get("Silent FOV") or 160) then return nil end
+            if not F.shotValid(gun, t.c, t.part, origin, limit) then return nil end
+            local now = os.clock()
+            if now - rollAt > 0.25 then
+                rollAt = now
+                rollOk = math.random() * 100 < (sil:get("Hit Chance") or 100)
             end
-            return orig(origin, range)
+            return rollOk and t or nil
         end
+        F.silentCandidate = candidate
+        local function wrapper(origin, range, ...)
+            local t = candidate(origin, range)
+            if t then
+                local direction = t.part.Position - origin
+                return direction.Unit, direction.Magnitude
+            end
+            return orig(origin, range, ...)
+        end
+
         GM.getAim = wrapper
         track({ Disconnect = function()
+            cur = nil
+            if F.silentCandidate == candidate then F.silentCandidate = nil end
             if GM.getAim == wrapper then GM.getAim = orig end
             if circ then pcall(function() circ:Remove() end) end
         end })
     end)()
 
     -- ---------- triggerbot ----------
-    local lastShot, onSince, lostAt, firstShot, lastModel = 0, nil, 0, true, nil
-    local function click()
-        if mouse1click then pcall(mouse1click); return end
-        local VIM; pcall(function() VIM = game:GetService("VirtualInputManager") end)
-        if VIM then
-            local p = UIS:GetMouseLocation()
-            pcall(function() VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 0); task.defer(VIM.SendMouseButtonEvent, VIM, p.X, p.Y, 0, false, game, 0) end)
+    do
+    -- Pure timing state: no delayed firing jobs survive a changed target/tool.
+    local function newTriggerState()
+        local state = {nextShot = setmetatable({}, {__mode = "k"}), stopped = false}
+        function state:reset()
+            self.player, self.character, self.tool, self.policy = nil, nil, nil, nil
+            self.acquiredAt, self.fired = nil, false
         end
-    end
-    local KNIFE = { "knife", "sword", "machete", "blade", "katana", "dagger", "melee", "fist", "shank" }
-    local function isKnife(t)
-        if t:GetAttribute("IsAKnife") or t:GetAttribute("Melee") or t:GetAttribute("IsMelee") then return true end
-        local n = t.Name:lower()
-        for _, w in ipairs(KNIFE) do if n:find(w, 1, true) then return true end end
-        return false
-    end
-    local function trigStep(dt)
-        local now = os.clock()
-        trig.state = nil
-        if not trig:get("Enable Triggerbot") then return end
-        if not F.bound(trig:get("Activation Key")) and not trig.latched and trig:get("Key Mode") ~= "Always" then return end
-        trig.state = "idle"
-        if not commonGate(trig, now) or not F.active(trig, false) then onSince = nil; return end
-        if trig:get("Only When Aiming") and not (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or aim.state and aim.state:sub(1, 6) == "LOCKED") then onSince = nil; return end
-        local gun, gunCd
-        if BH then
-            -- shoot only with a loaded gun in hand, at the gun's own fire rate
-            gun = F.gun(lp.Character)
-            if not gun then trig.state = "no gun"; onSince = nil; return end
-            local ammo = gun:FindFirstChild("Ammo")
-            if reloading() or (ammo and ammo.Value <= 0) then trig.state = "reloading"; return end
-            local cd = gun:FindFirstChild("ShootingCooldown")
-            gunCd = cd and cd.Value or nil
+        function state:stop()
+            self.stopped = true
+            self:reset()
+            table.clear(self.nextShot)
         end
-        -- own-weapon checks: never click with a knife / empty hands
-        local tool = lp.Character and lp.Character:FindFirstChildOfClass("Tool")
-        if trig:get("Knife Check") and tool and isKnife(tool) then trig.state = "knife"; onSince = nil; return end
-        if not BH and trig:get("Gun Check") and not tool then trig.state = "no gun"; onSince = nil; return end
-        rebuild(now)
-        local hitC
-        local needVis = trig:get("Must See Target")
+        function state:noteShot(tool, now, interval)
+            self.nextShot[tool] = math.max(self.nextShot[tool] or 0, now + interval)
+        end
+        function state:ready(now, candidate, policy, delay, once)
+            if self.stopped or not candidate then self:reset(); return false end
+            if self.player ~= candidate.player or self.character ~= candidate.character
+                or self.tool ~= candidate.tool or self.policy ~= policy then
+                self.player, self.character, self.tool = candidate.player, candidate.character, candidate.tool
+                self.policy, self.acquiredAt, self.fired = policy, now, false
+            end
+            if once and self.fired then return false end
+            return now >= self.acquiredAt + delay and now >= (self.nextShot[candidate.tool] or 0)
+        end
+        function state:consume(now, tool, interval)
+            self.fired = true
+            self:noteShot(tool, now, interval)
+        end
+        state:reset()
+        return state
+    end
+
+    local timer = newTriggerState()
+    local pulse, pulseAt, stopped = nil, 0, false
+    local ammoSeen = setmetatable({}, {__mode = "k"})
+    local function release()
+        if pulse then local tool = pulse; pulse = nil; pcall(tool.Deactivate, tool) end
+    end
+    local function reset() timer:reset(); release() end
+    local function cursorTarget()
         local cur = cursorPos()
-        if needVis then
-            local ray = cam:ViewportPointToRay(cur.X, cur.Y)
-            local f = junk(); f[#f + 1] = lp.Character
-            rp.RespectCanCollide = false
-            local res
-            -- the player (candidate) a part belongs to; walks up through nested models (armor / clothing / hitbox groups)
-            local function ownerOf(inst)
-                local m = inst and inst:FindFirstAncestorWhichIsA("Model")
-                while m and not candByModel[m] do m = m:FindFirstAncestorWhichIsA("Model") end
-                return m and candByModel[m]
+        local ray = cam:ViewportPointToRay(cur.X, cur.Y)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local excluded = junk(); excluded[#excluded + 1] = lp.Character
+        for skipped = 0, 8 do
+            params.FilterDescendantsInstances = excluded
+            local result = workspace:Raycast(ray.Origin, ray.Direction * 15000, params)
+            if not result then return nil end
+            local part, ancestor = result.Instance, result.Instance
+            while ancestor and ancestor ~= workspace do
+                if candByModel[ancestor] then return candByModel[ancestor], part end
+                if ancestor:IsA("Model") and ancestor:FindFirstChildOfClass("Humanoid") then return nil end
+                ancestor = ancestor.Parent
             end
-            for _ = 1, 6 do   -- skip invisible hitboxes / trigger parts that are NOT a player's until something real is hit
-                rp.FilterDescendantsInstances = f
-                res = workspace:Raycast(ray.Origin, ray.Direction * 2000, rp)
-                -- a player's own hitbox (named Hitbox or invisible) counts as a hit on that player
-                if res and not ownerOf(res.Instance) and (res.Instance.Name == "Hitbox" or res.Instance.Transparency > 0.95) then
-                    f[#f + 1] = res.Instance
-                else break end
-            end
-            hitC = res and ownerOf(res.Instance)
-            if hitC and gun then
-                local rng = gun:FindFirstChild("Range")
-                if rng and (res.Position - ray.Origin).Magnitude > rng.Value then hitC = nil end
-            end
-        else
-            local e = pick({ radius = 40, noVis = true, noFov = true, maxDist = 0 }, now)
-            hitC = e and e.c
-        end
-        trig.state = "armed"
-        if hitC and trig:get("Ignore Teammates") and hitC.plr and sameTeam(hitC.plr) then hitC = nil end
-        if hitC and trig:get("Forcefield Check") and hitC.model:FindFirstChildOfClass("ForceField") then trig.why = "forcefield"; hitC = nil end
-        -- with Must See Target the cursor ray already hit the player first (nothing solid in between), so no second raycast is needed
-        if hitC and not needVis and trig:get("Wall Check") and not (visible(hitC, hitC.head.Position, now, 0) or visible(hitC, hitC.torso.Position, now, 0)) then trig.why = "wall"; hitC = nil end
-        if hitC and not needVis and Values["Home/Targeting/Visible Targets"] and not visible(hitC, hitC.torso.Position, now, 0.03) then trig.why = "vis"; hitC = nil end
-        if hitC then trig.state = "on target" end
-        if not hitC then
-            if onSince and trig:get("Keep Shooting After Miss") then lostAt = lostAt == 0 and now or lostAt end
-            if not (trig:get("Keep Shooting After Miss") and now - lostAt < 0.1) then onSince, lastModel, firstShot, lostAt = nil, nil, true, 0 end
-            if not onSince then return end
-        else
-            lostAt = 0
-            if hitC.model ~= lastModel then lastModel, onSince, firstShot = hitC.model, now, true end
-            onSince = onSince or now
-        end
-        if trig:get("Pause On Fast Mouse") and now - speedAt < 0.05 and mouseSpeed > 20 then return end
-        if trig:get("Wait For Steady Aim") and now - onSince < 0.04 then return end
-        local m = F.mods(trig)
-        local conf = trig:get("Reaction Speed") or 25
-        local delay = ((100 - conf) / 100 * 0.06 + (trig:get("Slow First Shot") and firstShot and 0.025 or 0)) / math.max(m, 0.2)
-        if now - onSince < delay then return end
-        local interval = 0.1 / math.max(m, 0.3)
-        local curve = 0.5 + (trig:get("Speed Up Amount") or 45) / 50
-        local prog = math.min(1, ((now - onSince) / 1.0) ^ curve)
-        if gunCd then
-            -- never faster than the gun allows; "Speed Up Over Time" starts slower and ramps up to the gun's max rate
-            interval = gunCd + 0.005
-            if trig:get("Speed Up Over Time") then interval = interval * (1 + 0.6 * (1 - prog)) end
-        elseif trig:get("Speed Up Over Time") then
-            interval = interval * (1 - 0.5 * prog)
-        end
-        if now - lastShot >= interval then
-            lastShot, firstShot = now, false
-            trig.state = "FIRING"
-            click()
+            if not part:IsA("BasePart") or part.CanCollide or part.Transparency < 0.95 or skipped == 8 then return nil end
+            excluded[#excluded + 1] = part
         end
     end
-    -- RenderStepped: runs right before the frame is drawn, so the aim ray uses the freshest camera and the click goes out a half frame sooner
-    track(RunService.RenderStepped:Connect(function(dt) local ok, e = pcall(trigStep, dt); if not ok then warn("EXORA trigger: " .. tostring(e)) end end))
+    local function trigStep()
+        local now = os.clock()
+        if pulse and now > pulseAt then release() end
+        trig.state = nil
+        if stopped or not trig:get("Enable Triggerbot") or F.shotInputBlocked()
+            or not commonGate(trig, now) or not F.active(trig, false) then reset(); return end
+        if not F.bound(trig:get("Activation Key")) and not trig.latched and trig:get("Key Mode") ~= "Always" then reset(); return end
+        if trig:get("Only When Aiming") and not (UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+            or aim.state and aim.state:sub(1, 6) == "LOCKED") then reset(); return end
+        local tool = F.gun(lp.Character)
+        local ammo = tool and tool:FindFirstChild("Ammo")
+        if not tool or not tool.Enabled or not ammo or not (ammo:IsA("IntValue") or ammo:IsA("NumberValue")) then reset(); return end
+        local cd = tool:FindFirstChild("ShootingCooldown")
+        local cooldown = cd and (cd:IsA("NumberValue") or cd:IsA("IntValue")) and cd.Value or tool:GetAttribute("ShootingCooldown")
+        if type(cooldown) ~= "number" or cooldown ~= cooldown or cooldown < 0 or cooldown == math.huge then cooldown = 0.1 end
+        cooldown = math.max(cooldown, 0.03)
+        local count = ammo.Value
+        if ammoSeen[tool] and count < ammoSeen[tool] then timer:noteShot(tool, now, cooldown) end
+        ammoSeen[tool] = count
+        if count < 1 or reloading() then reset(); return end
+        if trig:get("Pause On Fast Mouse") and now - speedAt < 0.05 and mouseSpeed > 20 then reset(); return end
+        rebuild(now)
+        local origin, limit = F.shotOrigin(tool), F.shotRange(tool)
+        local silent = origin and F.silentCandidate and F.silentCandidate(origin, limit)
+        local c, part = cursorTarget()
+        if silent then
+            if trig:get("Must See Target") and (not c or c.model ~= silent.c.model) then reset(); return end
+            c, part = silent.c, silent.part
+        end
+        if not c or (trig:get("Ignore Teammates") and c.plr and sameTeam(c.plr))
+            or (trig:get("Forcefield Check") and c.model:FindFirstChildOfClass("ForceField"))
+            or not F.shotValid(tool, c, part, origin, limit) then reset(); return end
+        local mods = math.max(F.mods(trig), 0.2)
+        local policy = tostring(trig:get("Key Mode")) .. ":" .. tostring(trig:get("Activation Key"))
+            .. ":" .. tostring(trig:get("Must See Target")) .. ":" .. tostring(trig:get("Only When Aiming"))
+        local delay = (100 - math.clamp(trig:get("Reaction Speed") or 25, 0, 100)) / 100 * 0.06 / mods
+        if trig:get("Slow First Shot") then delay = delay + 0.025 / mods end
+        if trig:get("Wait For Steady Aim") then delay = math.max(delay, 0.04) end
+        local candidate = {player = c.plr, character = c.model, tool = tool}
+        trig.state = "on target"
+        if not timer:ready(now, candidate, policy, delay, false) then return end
+        local interval = cooldown + 0.005
+        if trig:get("Speed Up Over Time") then
+            local curve = 0.5 + (trig:get("Speed Up Amount") or 45) / 50
+            local progress = math.min(1, (now - timer.acquiredAt) ^ curve)
+            interval = interval * (1 + 0.6 * (1 - progress))
+        end
+        local ok, err = pcall(tool.Activate, tool)
+        timer:noteShot(tool, now, interval)
+        if not ok then reset(); error(err) end
+        timer:consume(now, tool, interval)
+        pulse, pulseAt = tool, now
+        trig.state = "FIRING"
+    end
+    local lastWarning = -math.huge
+    track(RunService.RenderStepped:Connect(function()
+        if stopped then return end
+        local ok, err = pcall(trigStep)
+        if not ok then
+            reset()
+            if os.clock() - lastWarning > 5 then lastWarning = os.clock(); warn("EXORA trigger: " .. tostring(err)) end
+        end
+    end))
+    track(UIS.WindowFocusReleased:Connect(reset))
+    track(UIS.WindowFocused:Connect(reset))
+    track(UIS.TextBoxFocused:Connect(reset))
+    track(UIS.InputEnded:Connect(function()
+        if not F.active(trig, false) then reset() end
+    end))
+    track({Disconnect = function() stopped = true; timer:stop(); release() end})
+    end
+
 
     -- secondary keys (latch) + switch-target key
     track(UIS.InputBegan:Connect(function(i, gpe)
@@ -1788,10 +1892,10 @@ end)()
             img = { "Square", { Filled = true, Thickness = 1, ZIndex = 1 } }, glow = { "Square", { Filled = false, Thickness = 5, ZIndex = 1 } },
             hpTxt = { "Text", { Outline = true } }, tool = { "Text", { Center = true, Outline = true } },
             dist = { "Text", { Center = true, Outline = true } },
-            c1={\"Line\",{Thickness=3,ZIndex=2}},c2={\"Line\",{Thickness=3,ZIndex=2}},c3={\"Line\",{Thickness=3,ZIndex=2}},c4={\"Line\",{Thickness=3,ZIndex=2}},
-            c5={\"Line\",{Thickness=3,ZIndex=2}},c6={\"Line\",{Thickness=3,ZIndex=2}},c7={\"Line\",{Thickness=3,ZIndex=2}},c8={\"Line\",{Thickness=3,ZIndex=2}},
-            c9={\"Line\",{Thickness=1,ZIndex=3}},c10={\"Line\",{Thickness=1,ZIndex=3}},c11={\"Line\",{Thickness=1,ZIndex=3}},c12={\"Line\",{Thickness=1,ZIndex=3}},
-            c13={\"Line\",{Thickness=1,ZIndex=3}},c14={\"Line\",{Thickness=1,ZIndex=3}},c15={"Line",{Thickness=1,ZIndex=3}},c16={"Line",{Thickness=1,ZIndex=3}},
+            c1={"Line",{Thickness=3,ZIndex=2}},c2={"Line",{Thickness=3,ZIndex=2}},c3={"Line",{Thickness=3,ZIndex=2}},c4={"Line",{Thickness=3,ZIndex=2}},
+            c5={"Line",{Thickness=3,ZIndex=2}},c6={"Line",{Thickness=3,ZIndex=2}},c7={"Line",{Thickness=3,ZIndex=2}},c8={"Line",{Thickness=3,ZIndex=2}},
+            c9={"Line",{Thickness=1,ZIndex=3}},c10={"Line",{Thickness=1,ZIndex=3}},c11={"Line",{Thickness=1,ZIndex=3}},c12={"Line",{Thickness=1,ZIndex=3}},
+            c13={"Line",{Thickness=1,ZIndex=3}},c14={"Line",{Thickness=1,ZIndex=3}},c15={"Line",{Thickness=1,ZIndex=3}},c16={"Line",{Thickness=1,ZIndex=3}},
             tracer={"Line",{Thickness=1,ZIndex=1}},tracerOut={"Line",{Thickness=3,ZIndex=0}},
             headDot={"Circle",{Filled=true,NumSides=16,Radius=4,ZIndex=4}},headDotOut={"Circle",{Filled=true,NumSides=16,Radius=6,ZIndex=3}},
             sk1={"Line",{Thickness=1,ZIndex=2}},sk2={"Line",{Thickness=1,ZIndex=2}},sk3={"Line",{Thickness=1,ZIndex=2}},

@@ -1,0 +1,52 @@
+"""Run deterministic Luau regressions against blocks extracted from the shipped game scripts."""
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--luau', required=True)
+parser.add_argument('--compiler', required=True)
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1]
+fixtures = root / 'tests'
+def block(text, start, end):
+    a = text.index(start)
+    return text[a:text.index(end, a)]
+def run_fixture(name, text, directory):
+    path = directory / (name + '.luau')
+    path.write_text(text, encoding='utf-8')
+    subprocess.run([args.luau, str(path)], check=True)
+    print('PASS', name, flush=True)
+
+games = ['deshood', 'zhd', 'silentaim_v2', 'silentaim', 'boomhood']
+subprocess.run([args.compiler, '--null', *[str(root / 'games' / (n+'.lua')) for n in games]], check=True)
+with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
+    directory = Path(tmp)
+    for name in games[:-1]:
+        source = (root / 'games' / (name+'.lua')).read_text(encoding='utf-8')
+        for dead in ['__ZHD_DEAD', '__SAV2_DEAD', '__SALEGACY_DEAD']:
+            source = source.replace(dead, '__DES_DEAD')
+        beam = block(source, '    -- Match local visual rays', '    local mouse_remote = nil')
+        routing = block(source, '    -- Cache unbound engine methods', '    setreadonly(mt, true)') + '    setreadonly(mt, true)'
+        for fixture in ['fire-routing', 'visual-sync']:
+            text = (fixtures / (fixture+'.luau')).read_text(encoding='utf-8')
+            text = text.replace('-- INSERT_SYNC_BLOCK', beam).replace('-- INSERT_NAMECALL_BLOCK', routing)
+            run_fixture(name+'-'+fixture, text, directory)
+        if name != 'silentaim':
+            state = block(source, '    -- Pure timing state:', '    local TB = "Aim/TB/"')
+            trigger = block(source, '    local TB = "Aim/TB/"', '\nend\n\n--')
+            trigger = trigger[:trigger.rfind('    end')]
+            text = (fixtures / 'trigger.luau').read_text(encoding='utf-8')
+            if name == 'zhd':
+                text = text.replace('local __DES_DEAD={false}', 'Values["Aim/TB/Tool Check"]=true\nlocal __DES_DEAD={false}')
+            text = text.replace('-- INSERT_TRIGGER_STATE', state).replace('-- INSERT_TRIGGERBOT', trigger)
+            run_fixture(name+'-trigger', text, directory)
+    source = (root/'games/boomhood.lua').read_text(encoding='utf-8')
+    helpers = block(source, '    -- Validate from the actual weapon origin', '    -- ---------- silent aim (Boom Hood)')
+    wrapper = block(source, '        local function candidate(origin, range)', '        GM.getAim = wrapper')
+    trigger = block(source, '    -- ---------- triggerbot ----------', '    -- secondary keys')
+    friends = block(source, '    local friend = setmetatable', '    -- "teammate"')
+    text = (fixtures/'boom.luau').read_text(encoding='utf-8')
+    text = text.replace('-- INSERT_HELPERS', helpers).replace('-- INSERT_WRAPPER', wrapper).replace('-- INSERT_BOOM_TRIGGER', trigger).replace('-- INSERT_FRIENDS', friends)
+    run_fixture('boom-shot-and-trigger', text, directory)

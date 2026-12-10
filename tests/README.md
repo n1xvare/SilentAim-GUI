@@ -1,0 +1,9 @@
+Run from any directory with Python 3 and the official Luau CLI tools:
+
+```sh
+python tests/run.py --luau /path/to/luau --compiler /path/to/luau-compile
+```
+
+Validated with Luau 0.740. The runner compiles all five combat scripts and extracts their actual shot-routing, visual-sync, and trigger blocks into deterministic mocked fixtures. Tests cover finite weapon range, walls and transparent helper parts, prediction, forwarding the original FireServer call, both beam creation orders, target/tool changes, input cancellation, cooldown/ammo/reload, player filters, and cleanup. Boom Hood additionally exercises its getAim wrapper, native fallback, and asynchronous friendship cache.
+
+These tests do not connect to Roblox or send network requests. They cannot verify a game's live remote protocol, damage registration, visual rendering, or UI layout. Those still require an in-game smoke test.

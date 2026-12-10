@@ -1391,27 +1391,6 @@ local function features(ctx)
         if Values[TB .. "Pause While Typing"] ~= false then tbHeldKey = nil; tbReset() end
     end))
 
-    local tbFovCircle
-    pcall(function()
-        tbFovCircle = Drawing.new("Circle")
-        tbFovCircle.Visible = false
-        tbFovCircle.Thickness = 2
-        tbFovCircle.NumSides = 48
-        tbFovCircle.Color = Color3.fromRGB(255, 255, 255)
-        tbFovCircle.Filled = false
-        tbFovCircle.Transparency = 0.35
-    end)
-    track(RunService.RenderStepped:Connect(function()
-        if not tbFovCircle then return end
-        local visible = not tbStopped and not __DES_DEAD[1] and Values[TB .. "Triggerbot Enabled"]
-            and Values[TB .. "Limit Target FOV"] and not tbBlockedByInput()
-        tbFovCircle.Visible = visible == true
-        if visible then
-            tbFovCircle.Position = UserInputService:GetMouseLocation()
-            tbFovCircle.Radius = tbNumber("Target FOV Radius", 100, 10, 600)
-        end
-    end))
-
     -- Only a game-supplied killer tag can identify the killer. Proximity cannot.
     local tbLifeConnections = {}
     local function tbDisconnectLife()
@@ -1454,7 +1433,6 @@ local function features(ctx)
         tbDisconnectLife()
         table.clear(tbTools)
         table.clear(tbFriends)
-        if tbFovCircle then pcall(function() tbFovCircle:Remove() end); tbFovCircle = nil end
     end})
 
     end
@@ -1476,6 +1454,3 @@ local steps = {
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
 end
-
-
-
