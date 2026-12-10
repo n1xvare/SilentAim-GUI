@@ -176,82 +176,29 @@ local function features(ctx)
             if part then
                 local sz = part.Size
                 for _, f in ipairs(FRAC_OFFSETS) do
-                    table.insert(ptCache, { part = part, off = CFrame.new(sz.X * f.X, sz.Y * f.Y, sz.Z * f.Z) })
+                    table.insert(ptCache, { part = part, offset = Vector3.new(sz.X*f.X, sz.Y*f.Y, sz.Z*f.Z) })
                 end
             end
         end
         return ptCache
     end
 
-    -- The N sample points closest to the click (instead of the single closest one): that is what the pellets of a shot are
-    -- spread over, so the volley lands as a pattern on the body around the click instead of a guaranteed hit on one point.
-    local SPREAD_TAKE = 200        -- never look at more than ~200 points
-    local SPREAD_PER_PART = 14     -- and never take more than this from one body part (so a volley covers the whole body)
-
-    -- where the shot was fired on screen: under the cursor, or the screen centre with shift-lock / first person
-    local function clickScreenPos()
-        if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-            return Vector2.new(workspace.CurrentCamera.ViewportSize.X / 2, workspace.CurrentCamera.ViewportSize.Y / 2)
-        end
-        return UserInputService:GetMouseLocation()
-    end
-
-    local function nearestPoints(char, screenPos, n, perPartCap)
+    local function getClosestPoint(char, screenPos)
         local cam  = workspace.CurrentCamera
         local root = char:FindFirstChild("HumanoidRootPart")
         local vel  = root and root.AssemblyLinearVelocity or Vector3.zero
         local pred = prediction()
         local pts  = getPoints(char)
-        local scored = {}
-        for i = 1, math.min(#pts, SPREAD_TAKE) do
-            local pt = pts[i]
-            local wpos = (pt.part.CFrame * pt.off).Position + vel * pred
+        local bestD, bestPos, bestPart = math.huge, nil, nil
+        for _, pt in ipairs(pts) do
+            local wpos = (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred
             local sc, on = cam:WorldToViewportPoint(wpos)
-            if on and sc.Z > 0 then
-                scored[#scored + 1] = { d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude, pos = wpos, part = pt.part }
+            if on then
+                local d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude
+                if d < bestD then bestD = d; bestPos = wpos; bestPart = pt.part end
             end
         end
-        table.sort(scored, function(a, b) return a.d < b.d end)
-        local out, perPart = {}, {}
-        for _, e in ipairs(scored) do
-            local key = e.part
-            local c = perPart[key] or 0
-            if c < (perPartCap or SPREAD_PER_PART) then
-                perPart[key] = c + 1
-                out[#out + 1] = e
-                if #out >= (n or 200) then break end
-            end
-        end
-        return out
-    end
-
-    local function getClosestPoint(char, screenPos)
-        local best = nearestPoints(char, screenPos, 1)[1]
-        if best then return best.pos, best.part end
-        return nil
-    end
-
-    local CLUSTER_RADIUS = 48   -- px: how tight "Cluster Pellets" keeps the bunch around the click
-
-    -- The points THIS shot's pellets are spread over: the nearest body points to the click.
-    --   Scatter ON  -> at most SPREAD_PER_PART points per body part (the volley covers the whole body)
-    --   Scatter OFF -> the nearest N points, whatever part they are on
-    --   Cluster ON  -> only the points within CLUSTER_RADIUS px of the click (a tight bunch, still several points)
-    local function spreadPoints(char, n)
-        if not char then return nil end
-        local click = clickScreenPos()
-        n = math.max(n or 1, 1)
-        local pts = nearestPoints(char, click, n, scatter() and SPREAD_PER_PART or SPREAD_TAKE)
-        if cluster() and #pts > 0 then
-            local cam, near = workspace.CurrentCamera, {}
-            for _, e in ipairs(pts) do
-                local sc, on = cam:WorldToViewportPoint(e.pos)
-                if on and (Vector2.new(sc.X, sc.Y) - click).Magnitude <= CLUSTER_RADIUS then near[#near + 1] = e end
-            end
-            if #near > 0 then pts = near end
-        end
-        if #pts == 0 then return nil end
-        return pts
+        return bestPos, bestPart
     end
 
     -- в”Ђв”Ђ targeting state в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -260,9 +207,27 @@ local function features(ctx)
     local target_part = nil
     local target_char = nil
     local targeting   = false
-    -- The end point of a shot is queued by whoever redirects it (the __namecall hook for the ShootGun method, the Tool.Activated
-    -- handler for MousePos), so there is deliberately no separate "shot fired" trigger: two triggers for one shot would give it two
-    -- queue entries and push the beams of the shot after it.
+    local just_fired     = false
+    local snapshot_pos  = Vector3.zero
+    local snapshot_fwd  = Vector3.zAxis
+    local pendingBeamPos = {}
+    local function fireShot()
+        if target_pos == Vector3.zero then
+            just_fired = false; snapshot_pos = Vector3.zero
+            return
+        end
+        snapshot_pos = target_pos
+        snapshot_fwd = workspace.CurrentCamera.CFrame.LookVector
+        just_fired   = true
+        task.delay(0.5, function() just_fired = false; snapshot_pos = Vector3.zero end)
+    end
+    local function hookAmmo(ammoVal)
+        local prev = ammoVal.Value
+        ammoVal.Changed:Connect(function(v)
+            if v < prev then fireShot() end
+            prev = v
+        end)
+    end
 
     local function isAlive(char)
         local h = char and char:FindFirstChildOfClass("Humanoid")
@@ -437,171 +402,54 @@ local function features(ctx)
         if t and t.Character then
             local char = t.Character
             target_char = char
-            -- Both modes take the sample point nearest to the click (the head used to be taken blindly, which is what made every
-            -- shot a guaranteed head hit). Scatter only decides how the pellets are spread in the __namecall hook.
-            local pos, part = getClosestPoint(char, clickScreenPos())
-            if pos then
-                target_pos = pos; target_part = part; targeting = true
-                if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
-                return
+            if scatter() then
+                local sp = proximity() and mousePos or Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+                local pos, part = getClosestPoint(char, sp)
+                if pos then
+                    target_pos = pos; target_part = part; targeting = true
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
+                    return
+                end
+            else
+                local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if part then
+                    local vel = root and root.AssemblyLinearVelocity or Vector3.zero
+                    target_pos = part.Position + vel * prediction()
+                    target_part = part; targeting = true
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
+                    return
+                end
             end
         end
         targeting = false; target_char = nil; target_pos = Vector3.zero; target_part = nil
         if circle then circle.Color = fovColor() end
     end))
 
-    -- ── the local bullet visual: the beam you see must end where the shot went ─────
-    -- Runs for EVERY redirected shot (both SA methods) — the game draws the local beam from the cursor ray, so without this the
-    -- bullet visibly flies past the player you damaged while everyone else sees it land on him.
+    -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
-    -- One queue entry per shot, not per pellet: { pos = where this bullet really went, t = when it was fired }.
-    -- The aim changes on the very next frame (target dies, moves, you flick), so the END point is frozen here at shot time.
-    local pendingBeams = {}
-    local MAX_PENDING = 64
-
-    local function pushBeam(pos, when_, group)
-        if typeof(pos) ~= "Vector3" or pos == Vector3.zero then return end
-        if #pendingBeams >= MAX_PENDING then table.remove(pendingBeams, 1) end
-        local g = nil
-        if type(group) == "table" then
-            g = {}
-            for i, v in ipairs(group) do if typeof(v) == "Vector3" then g[i] = v end end
-            if #g == 0 then g = nil elseif #g > 1 then table.sort(g, function(a, b) return (a - pos).Magnitude < (b - pos).Magnitude end) end
-        end
-        pendingBeams[#pendingBeams + 1] = { pos = pos, t = when_ or os.clock(), group = g, n = 0 }
-    end
-
-    -- take the end point for the next beam (the oldest shot still young enough); nil = nothing is waiting, leave the beam alone
-    local function takeBeam(maxAge)
-        local now = os.clock()
-        while #pendingBeams > 0 and now - pendingBeams[1].t > maxAge do table.remove(pendingBeams, 1) end
-        local e = pendingBeams[1]
-        if not e then return nil end
-        if e.group then
-            -- a volley: hand out its per-pellet points one by one (already ordered from the centre outwards)
-            e.n = e.n + 1
-            if e.n >= #e.group then table.remove(pendingBeams, 1) end
-            return e.group[e.n]
-        end
-        table.remove(pendingBeams, 1)
-        return e.pos
-    end
-
-    -- drop shots nobody asked about (a volley that produced fewer beams than pellets must not leak into the next shot)
-    task.spawn(function()
-        while true do
-            task.wait(1)
-            local now = os.clock()
-            while #pendingBeams > 0 and now - pendingBeams[1].t > 1.5 do table.remove(pendingBeams, 1) end
-        end
-    end)
-
-    -- push one shot: pos = where it ended (MousePos mode), or pos + a list of per-pellet end points (spread volley)
-    local function pushShot(pos, group)
-        pushBeam(pos or target_pos, os.clock(), group)
-    end
-
-    -- Rapid fire repeats the same volley: every repeat gets its own queue entry, otherwise its beams would be drawn towards the
-    -- points of the previous volley (that was one of the "beams land somewhere random" cases).
-    local function extraVolleys(fire, self, args)
-        local n = extraShots and extraShots(args[2]) or 0
-        local last = pendingBeams[#pendingBeams]
-        -- only reuse a point from THIS shot (an old queued entry belongs to a previous one)
-        if not (last and os.clock() - last.t < 0.3) then last = nil end
-        local base = last and (last.group or { last.pos })
-        for _ = 1, n do
-            if base then pushShot(last.pos, base) end
-            -- `fire` is old_nc passed in by the caller: extraVolleys is defined before old_nc exists, so reaching for it directly
-            -- would have called a nil global and thrown INSIDE the FireServer hook (shot lost: no damage, no ammo used)
-            fire(self, table.unpack(args, 1, args.n))
-        end
-    end
-
-    -- Our own beam, from the real muzzle to the point the bullet really reached. Replaces the game's beam VISUALLY only — no
-    -- instance the game uses is modified in a way that could affect the shot itself.
-    local function drawAimBeam(from, to)
-        if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then return end
-        if (to - from).Magnitude < 2 then return end
-        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-        a0.WorldPosition, a1.WorldPosition = from, to
-        a0.Parent, a1.Parent = workspace.Terrain, workspace.Terrain
-        local b = Instance.new("Beam")
-        b.Name = "EXORA_AIM_BEAM"
-        b.Attachment0, b.Attachment1 = a0, a1
-        b.FaceCamera = true
-        b.Width0, b.Width1 = 0.22, 0.12
-        b.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
-        b.LightEmission, b.Brightness = 1, 2
-        b.Parent = workspace.Terrain
-        task.delay(0.18, function()
-            pcall(function() b.Enabled = false end)
-            task.delay(0.1, function() pcall(function() b:Destroy(); a0:Destroy(); a1:Destroy() end) end)
+    track(workspace.DescendantAdded:Connect(function(obj)
+        if not (obj:IsA("Beam") and obj.Parent and obj.Parent.Name:find("BULLET_RAYS", 1, true)) then return end
+        if not enabled() then return end
+        if #pendingBeamPos == 0 then return end
+        local beamPos = table.remove(pendingBeamPos, 1)
+        if beamPos == Vector3.zero then return end
+        task.defer(function()
+            if not obj.Parent then return end
+            local att0 = obj.Attachment0; local att1 = obj.Attachment1
+            if not (att0 and att1) then return end
+            local myRoot = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+            if (att0.WorldPosition - myRoot.Position).Magnitude > 20 then return end
+            local newAtt = Instance.new("Attachment")
+            newAtt.Parent = workspace.Terrain
+            newAtt.WorldPosition = beamPos
+            obj.Attachment1 = newAtt
+            task.delay(0.6, function() pcall(function() newAtt:Destroy() end) end)
         end)
-    end
-
-    -- Hide the game's own beam for OUR bullets (it was drawn from the cursor ray, so it visibly ran past the target). Purely
-    -- visual, local, and only for beams that start at our own muzzle: other players' beams are never touched.
-    local function hideGameBeam(beam)
-        pcall(function()
-            beam.Transparency = NumberSequence.new(1)
-            beam.Enabled = false
-            for _, d in ipairs(beam:GetDescendants()) do
-                if d:IsA("PointLight") or d:IsA("Trail") then d.Enabled = false end
-            end
-        end)
-    end
-    local function noteShot(beam, pos)
-        local a0 = beam.Attachment0
-        local from = a0 and a0.WorldPosition
-        if not from then return end
-        hideGameBeam(beam)
-        drawAimBeam(from, pos)
-    end
+    end))
 
     -- в”Ђв”Ђ mouse remote + gun hook в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
-
-    -- ── beam watcher: hook every container the game spawns bullets in ─────────────
-    -- (straight into workspace.Ignored, or inside a folder — and the container may not exist yet when the script starts)
-    do
-        local hooked = setmetatable({}, { __mode = "k" })
-        local watch
-        local function onBeam(beam)
-            if not beam.Parent then return end
-            local a0, a1 = beam.Attachment0, beam.Attachment1
-            if not (a0 and a1) then return end
-            -- Only OUR bullets: a beam that starts next to another player must never be touched (that would look like a cheat to him).
-            local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-            local muzzle = a0.WorldPosition
-            if not (root and muzzle) or (muzzle - root.Position).Magnitude > 30 then return end
-            -- The game's own beam is NOT moved any more: it belongs to the shot the client really fired, and touching it puts the
-            -- visual somewhere else entirely (that is how "bullets fly but nothing happens" looked). Ours are drawn separately.
-            local pos = takeBeam(1.0)
-            if not pos then return end
-            noteShot(beam, pos)
-        end
-        -- only containers worth looking into: a folder / model, or the BULLET_RAYS part itself (never every debris part in Ignored —
-        -- that would mean one connection per effect object)
-        local function worth(c)
-            return c:IsA("Folder") or c:IsA("Model") or c.Name:find("BULLET_RAYS", 1, true) ~= nil
-        end
-        watch = function(container)
-            if not (container and container.ChildAdded) or hooked[container] then return end
-            hooked[container] = true
-            for _, c in ipairs(container:GetChildren()) do
-                if c:IsA("Beam") then task.defer(onBeam, c) elseif worth(c) then watch(c) end
-            end
-            track(container.ChildAdded:Connect(function(c)
-                if c:IsA("Beam") then task.defer(onBeam, c) elseif worth(c) then watch(c) end
-            end))
-            track(container.DescendantAdded:Connect(function(d)
-                if d:IsA("Beam") and d.Parent and d.Parent.Name:find("BULLET_RAYS", 1, true) then task.defer(onBeam, d) end
-            end))
-        end
-        local ign = workspace:FindFirstChild("Ignored")
-        if ign then watch(ign) else
-            track(workspace.ChildAdded:Connect(function(c) if c.Name == "Ignored" then watch(c) end end))
-        end
-    end
 
     local mouse_remote = nil
     local mouse_arg    = nil
@@ -610,14 +458,20 @@ local function features(ctx)
     local function connectGun(tool)
         if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
         gun_conn = tool.Activated:Connect(function()
-            -- wrapped: if this throws, the game's own Activated handler must still run (otherwise the shot is lost)
-            pcall(function()
-                if enabled() and targeting and mouse_remote and saMethod() == "MousePos" then
-                    -- the local beam is drawn from the cursor either way, so tell the watcher where this shot really ends
-                    pushShot(target_pos)
-                    mouse_remote:FireServer(mouse_arg, target_pos)
-                end
-            end)
+            fireShot()
+            if enabled() and targeting and mouse_remote and saMethod() == "MousePos" then
+                mouse_remote:FireServer(mouse_arg, target_pos)
+            end
+        end)
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("NumberValue") and (d.Name == "ammo" or d.Name == "Ammo" or d.Name == "AMMO") then
+                hookAmmo(d)
+            end
+        end
+        tool.DescendantAdded:Connect(function(o)
+            if o:IsA("NumberValue") and (o.Name == "ammo" or o.Name == "Ammo" or o.Name == "AMMO") then
+                hookAmmo(o)
+            end
         end)
     end
     local function hookChar(char)
@@ -640,108 +494,138 @@ local function features(ctx)
     local old_idx = mt.__index
     setreadonly(mt, false)
     mt.__index    = newcclosure(function(self, key) return old_idx(self, key) end)
-
-    -- Redirect ONE pellet to its own point / part. The value is edited IN PLACE (the game keeps using the same table), it is never
-    -- replaced with a new one: a swapped table loses the fields this game reads (AimPosition, HitPos, Distance, ...) and the shot
-    -- then does nothing at all. A read-only RaycastResult is left untouched.
-    local function redirectPellet(arr, i, pPos, pPart, origin)
-        local t = arr[i]
-        if type(t) ~= "table" then return false end
-        pPos  = pPos or target_pos
-        pPart = pPart or target_part
-        if typeof(pPos) ~= "Vector3" or pPos == Vector3.zero or not pPart then return false end
-        local dirV = pPos - origin
-        if dirV.Magnitude < 0.01 then return false end
-        local pDir = dirV.Unit
-        t.Result1     = pPos
-        t.Result2     = pPart
-        t.Result3     = -pDir
-        t.Position    = pPos
-        t.Instance    = pPart
-        t.Normal      = -pDir
-        t.HitPos      = pPos
-        t.HitPart     = pPart
-        t.HitNormal   = -pDir
-        t.AimPosition = pPos
-        return true
-    end
-
     mt.__namecall = newcclosure(function(self, ...)
         local method = getnamecallmethod()
         if method ~= "FireServer" or checkcaller() then
             return old_nc(self, ...)
         end
         local args = table.pack(...)
-
-        -- never let our own code swallow a shot: if anything below throws, the shot still goes out untouched
-        local ok, err = pcall(function()
-            if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
-                mouse_remote = self; mouse_arg = args[1]
-                warn("[SA] MousePos remote:", self.Name, "/", args[1])
-            end
-            local isShootGun = args[1] == "ShootGun"
-            local isBackdoor = args[1] == "backdoor"
-            if not (isShootGun or isBackdoor) then return end
-
-            -- Damage Boost / Rapid Fire only touch the payload; they never replace the shot itself
-            local mult = dmgMult()
-            if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
-
-            if not (enabled() and targeting and saMethod() == "ShootGun") then return end
+        if typeof(args[1]) == "string" and typeof(args[2]) == "Vector3" and not mouse_remote then
+            mouse_remote = self; mouse_arg = args[1]
+            warn("[SA] MousePos remote:", self.Name, "/", args[1])
+        end
+        local isShootGun = args[1] == "ShootGun"
+        local isBackdoor = args[1] == "backdoor"
+        if enabled() and targeting and saMethod() == "ShootGun" then
             local origin = workspace.CurrentCamera.CFrame.Position
-            local dir    = (target_pos - origin)
-            if dir.Magnitude < 0.01 then return end
-            dir = dir.Unit
+            local dir    = (target_pos - origin).Unit
 
-            -- the pellet array of this shot (double barrel = "backdoor" + args[4], others = "ShootGun" + args[4] or args[5])
-            local arr, aimArg
+            -- redirect one pellet entry; handles plain tables AND read-only RaycastResult userdata
+            local function redirectPellet(arr, i)
+                local b = arr[i]
+                local t
+                if type(b) == "table" then
+                    t = b
+                elseif typeof(b) == "RaycastResult" then
+                    -- RaycastResult is read-only; swap with a proxy plain table
+                    t = { Distance = b.Distance, Material = b.Material }
+                    arr[i] = t
+                end
+                if t then
+                    t.Result1    = target_pos;  t.Result2  = target_part;  t.Result3   = -dir
+                    t.Position   = target_pos;  t.Instance = target_part;  t.Normal    = -dir
+                    t.HitPos     = target_pos;  t.HitPart  = target_part;  t.HitNormal = -dir
+                    t.AimPosition = target_pos
+                end
+            end
+
+            -- path 1: args[4] is the pellet array (double barrel uses "backdoor", others use "ShootGun")
+            if (isShootGun or isBackdoor) and type(args[4]) == "table" then
+                if cluster() then
+                    -- Cluster Pellets ON: all pellets stacked on one point
+                    for i in ipairs(args[4]) do redirectPellet(args[4], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
+                else
+                    -- Cluster Pellets OFF (default): preserve the game's original spread
+                    -- pattern, just re-centred on the target instead of where the player aimed.
+                    local centerAim = Vector3.zero
+                    local count = 0
+                    for _, b in ipairs(args[4]) do
+                        if type(b) == "table" and typeof(b.AimPosition) == "Vector3" then
+                            centerAim = centerAim + b.AimPosition
+                            count = count + 1
+                        end
+                    end
+                    if count > 0 then centerAim = centerAim / count end
+
+                    for i, b in ipairs(args[4]) do
+                        local t
+                        if type(b) == "table" then
+                            t = b
+                        elseif typeof(b) == "RaycastResult" then
+                            t = { Distance = b.Distance, Material = b.Material }
+                            args[4][i] = t
+                        end
+                        if t then
+                            local offset = (count > 0 and typeof(b.AimPosition) == "Vector3")
+                                and (b.AimPosition - centerAim) or Vector3.zero
+                            local pPos = target_pos + offset
+                            pendingBeamPos[#pendingBeamPos+1] = pPos
+                            local pDir = (pPos - origin).Unit
+                            t.Result1 = pPos; t.Result2 = target_part; t.Result3 = -pDir
+                            t.Position = pPos; t.Instance = target_part; t.Normal = -pDir
+                            t.HitPos = pPos; t.HitPart = target_part; t.HitNormal = -pDir
+                            t.AimPosition = pPos
+                        end
+                    end
+                end
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            -- path 1b: args[4] is AimPos (Vector3) and args[5] is the pellet array
             if isShootGun and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
-                arr, aimArg = args[5], 4
-            elseif (isShootGun or isBackdoor) and type(args[4]) == "table" then
-                arr = args[4]
-            elseif isShootGun and typeof(args[5]) == "Vector3" then
-                aimArg = 5                      -- single-bullet gun: aim point + part + normal, no pellet table
-            elseif isBackdoor and typeof(args[5]) == "Vector3" then
-                aimArg = 5
-            else
+                args[4] = target_pos
+                for i in ipairs(args[5]) do redirectPellet(args[5], i); pendingBeamPos[#pendingBeamPos+1] = target_pos end
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            -- path 2: single-bullet guns (revolver, tactical, etc.)
+            if isShootGun and typeof(args[5]) == "Vector3" then
+                args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                pendingBeamPos[#pendingBeamPos+1] = target_pos
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            if isBackdoor and typeof(args[5]) == "Vector3" then
+                args[5] = target_pos; args[6] = target_part; args[7] = -dir
+                pendingBeamPos[#pendingBeamPos+1] = target_pos
+                local mult = dmgMult()
+                if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+                if rapidfire() then
+                    for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            -- debug: logs arg layout for any ShootGun that slipped all paths
+            if isShootGun then
                 local dbg = {}
                 for i = 1, args.n do dbg[i] = string.format("[%d]%s", i, typeof(args[i])) end
                 warn("[SA] unmatched layout:", table.concat(dbg, " "))
-                return
             end
-
-            if aimArg then
-                -- one bullet, nothing to spread: it takes the point nearest to the click (aim point, part, normal)
-                args[aimArg]     = target_pos
-                args[aimArg + 1] = target_part
-                args[aimArg + 2] = -dir
-                pushShot(target_pos)
-                return
-            end
-
-            -- pellets: every pellet gets its OWN nearest point around the click (a spread, not one guaranteed point)
-            local pts = spreadPoints(target_char, #arr)
-            local shotPoints = {}
-            local changed = 0
-            for i = 1, #arr do
-                local p = pts and pts[(i - 1) % #pts + 1]
-                if redirectPellet(arr, i, p and p.pos, p and p.part, origin) then
-                    changed = changed + 1
-                    shotPoints[#shotPoints + 1] = p and p.pos or target_pos
-                end
-            end
-            if changed > 0 then pushShot(target_pos, shotPoints) end
-        end)
-        if not ok then
-            warn("[SA] shot left untouched:", tostring(err))
         end
-
-        local isShootGun2 = args[1] == "ShootGun"
-        local isBackdoor2 = args[1] == "backdoor"
-        if (isShootGun2 or isBackdoor2) and rapidfire() then
-            pcall(extraVolleys, old_nc, self, args)
+        if (isShootGun or isBackdoor) then
+            local mult = dmgMult()
+            if mult > 1 and type(args[9]) == "number" then args[9] = args[9] * mult end
+            if rapidfire() then
+                for i = 1, extraShots(args[2]) do old_nc(self, table.unpack(args, 1, args.n)) end
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
+            if mult > 1 then
+                return old_nc(self, table.unpack(args, 1, args.n))
+            end
         end
-        return old_nc(self, table.unpack(args, 1, args.n))
+        return old_nc(self, ...)
     end)
     setreadonly(mt, true)
 
@@ -1261,7 +1145,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local LAST_UPDATE = "67.12.2025"
+local LAST_UPDATE = "08.12.2025"
 
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
@@ -1274,3 +1158,5 @@ local steps = {
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "deshood", pages = PAGES, features = features })
 end
+
+
