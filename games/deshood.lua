@@ -1263,7 +1263,7 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local LAST_UPDATE = "08.12.2025"
+local LAST_UPDATE = "10.12.2025"
 
 local L = EXORA.Loader.new({ title = "Des Hood", minTime = 2.5 })
 local steps = {
