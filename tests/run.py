@@ -48,6 +48,15 @@ with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
             trigger = block(source, '    local TB = "Aim/TB/"', '\nend\n\n--')
             trigger = trigger[:trigger.rfind('    end')]
             text = (fixtures / 'trigger.luau').read_text(encoding='utf-8')
+            if name == 'deshood':
+                text = text.replace('-- INSERT_TRIGGER_STATE',
+                    'local triplePending, tripleRunning, tripleTriggerReadyAt = nil, false, 0\n-- INSERT_TRIGGER_STATE')
+                text = text.replace('set("Kill Tracking",true)',
+                    'triplePending={};tickAt(14.5);assert(shots()==10,"trigger waits for first ammo confirmation")\n'
+                    'triplePending=nil;tripleRunning=true;tickAt(14.6);assert(shots()==10,"trigger waits for extra shots")\n'
+                    'tripleRunning=false;tripleTriggerReadyAt=14.85;tickAt(14.8);assert(shots()==10,"trigger waits for restored tool")\n'
+                    'tickAt(14.86);assert(tbState.player~=nil,"trigger resumes after series settles")\n'
+                    'set("Kill Tracking",true)')
             if name == 'zhd':
                 text = text.replace('local __DES_DEAD={false}', 'Values["Aim/TB/Tool Check"]=true\nlocal __DES_DEAD={false}')
             if name == 'silentaim_v2':

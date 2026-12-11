@@ -1155,6 +1155,7 @@ local function features(ctx)
     local tripleSequence, tripleIndex, triplePhase = nil, 0, nil
     local tripleOriginal, tripleCharacter, tripleHumanoid, tripleAmmoBefore
     local tripleNextAt, tripleDeadline, triplePulse = 0, 0, nil
+    local tripleTriggerReadyAt = 0
     local tripleLastShot = setmetatable({}, {__mode = "k"})
     local tripleLastAmmo = setmetatable({}, {__mode = "k"})
     local tripleWatched = setmetatable({}, {__mode = "k"})
@@ -1178,6 +1179,10 @@ local function features(ctx)
         end
     end
     local function tripleStop(restore)
+        if tripleRunning then
+            -- Give the original tool a short moment to settle before triggerbot can fire again.
+            tripleTriggerReadyAt = os.clock() + 0.12
+        end
         tripleRelease()
         local original, character, humanoid = tripleOriginal, tripleCharacter, tripleHumanoid
         tripleRunning, tripleSequence, triplePhase, triplePending = false, nil, nil, nil
@@ -1290,8 +1295,10 @@ local function features(ctx)
             if not tripleArmed() or pending.character ~= lp.Character
                 or not ammo or now > pending.deadline then
                 triplePending = nil
+                tripleTriggerReadyAt = now + 0.12
             elseif ammo.Value < pending.before then
                 triplePending = nil
+                tripleTriggerReadyAt = now + 0.12
                 tripleStart(pending.tool)
             end
         end
@@ -1534,7 +1541,7 @@ local function features(ctx)
     local function tbStep()
         local now = os.clock()
         if tbPulse and now > tbPulseAt then tbRelease() end
-        if tripleRunning or not tbActive() then tbReset(); return end
+        if triplePending or tripleRunning or now < tripleTriggerReadyAt or not tbActive() then tbReset(); return end
         local character = lp.Character
         if not character or not isAlive(character) or _G.GUN_COMBAT_TOGGLE then tbReset(); return end
         local effects = character:FindFirstChild("BodyEffects")
