@@ -18,30 +18,33 @@ local PAGES = {
             T("Scatter (200 pts)",  true),
             T("Proximity to Mouse", true),
             T("Cluster Pellets",    false),
+            T("Show FOV",           false),
         }, right = {
+            D("SA Method", "ShootGun", { "MousePos", "ShootGun" }),
             S("FOV",        250,  50, 600, " px"),
             S("Prediction", 140,   0, 500, ""),
             K("Toggle Key", "RightAlt"),
+            S("FOV Thickness", 1, 1, 3, ""),
+            D("FOV Color", "Red", { "Red", "White", "Blue", "Green", "Gray" }),
         }},
         { name = "Damage", id = "DMG", left = {
             T("Rapid Fire", false),
+            T("Damage Boost", false),
         }, right = {
-            S("Extra Shots", 1, 1, 10, "x"),
+            S("Extra Shots", 5, 1, 20, "x"),
+            S("Damage Mult", 2, 2, 10, "x"),
         }},
         { name = "AimViewer", id = "AV", left = {
-            T("AimViewer Enabled", true),
+            T("AimViewer Enabled", false),
             K("AimViewer Key", "RightControl"),
             { t = "input", l = "Watch Target", ph = "player name..." },
         }, right = {} },
         { name = "Triggerbot", id = "TB", left = {
             T("Triggerbot Enabled", false),
             T("Hotkey Enable",       false),
-            T("KO Check",            true),
-            T("Melee Check",         true),
             T("ForceField Check",    true),
-            T("Wall Check",          false),
             T("Limit Target FOV",    false),
-            T("Pause While Typing", true),
+            T("Pause While Typing",  true),
             T("Single Shot per Target", false),
             T("Use Silent Aim Target", false),
             T("Kill Tracking",       false),
@@ -65,6 +68,40 @@ local PAGES = {
             S("Shot Interval (ms)", 100, 30, 2000, "ms"),
             D("Hit Region", "Any", { "Any", "Head", "Torso" }),
         }},
+        { name = "Checks", id = "CHK", left = {
+            T("Wall Check",   false),
+            T("KO Check",     true),
+            T("Gun Check",    false),
+            T("Friend Check", false),
+            T("Crew Check",   false),
+        }, right = {} },
+    }},
+    { name = "Visuals", id = "Vis", icon = "eye", tabs = {
+        { name = "ESP", id = "ESP", left = {
+            T("Box ESP",    false),
+            T("Name",       false),
+            T("Health Bar", false),
+            T("Distance",   false),
+            T("Tracers",    false),
+        }, right = {
+            D("Box Style", "Corner", { "Corner", "Full" }),
+            T("Enemy Only", true),
+        }},
+    }},
+    { name = "Settings", tabs = {
+        { name = "Loader", id = "Loader", left = {
+            T("Auto Rejoin", true, function(v)
+                local genv = (getgenv and getgenv()) or _G
+                if v then
+                    pcall(delfile, "EXORA/auto_rejoin_off")
+                    genv.EXORA_NO_QUEUE = nil
+                else
+                    if not (isfolder and isfolder("EXORA")) then pcall(makefolder, "EXORA") end
+                    pcall(writefile, "EXORA/auto_rejoin_off", "1")
+                    genv.EXORA_NO_QUEUE = true
+                end
+            end),
+        }, right = {} },
     }},
 }
 
@@ -90,12 +127,45 @@ local function features(ctx)
 
     local DM = "Aim/DMG/"
     local function rapidfire()  return Values[DM .. "Rapid Fire"] end
-    local function extraShots() return Values[DM .. "Extra Shots"] or 1 end
+    local function extraShots(handle)
+        local base = Values[DM .. "Extra Shots"] or 5
+        if handle then
+            local tool = pcall(function() return handle.Parent end) and handle.Parent
+            local name = (tool and tool.Name) or ""
+            if name:find("Double%-Barrel") or name:find("DB ") or name:find("DB]") then
+                return math.min(base, 1)   -- DB mag = 2
+            elseif name:find("Tactical") or name:find("Revolver") or name:find("Deagle") or name:find("Pistol") then
+                return math.min(base, 5)   -- these mag = 6
+            end
+        end
+        return base
+    end
+    local function dmgBoost()   return Values[DM .. "Damage Boost"] end
+    local function dmgMult()    return dmgBoost() and (Values[DM .. "Damage Mult"] or 2) or 1 end
+    local function saMethod()   return Values[P .. "SA Method"] or "ShootGun" end
 
-    local function saMethod() return "ShootGun" end
-    local function dmgMult() return 1 end
+    -- migrate stale SA Method value from old config (old Cyrillic strings)
+    do local m = Values[P .. "SA Method"]; if m ~= "MousePos" and m ~= "ShootGun" then Values[P .. "SA Method"] = "ShootGun" end end
 
-    -- ── scatter: 200-point body sampling ──────────────────────────────
+    -- Migrate v2's previous trigger-only checks to the shared Checks tab once.
+    if not Values["Aim/CHK/V2 Checks Migrated"] then
+        for _, label in ipairs({"KO Check", "Wall Check"}) do
+            local oldKey = "Aim/TB/" .. label
+            if Values[oldKey] ~= nil then Values["Aim/CHK/" .. label] = Values[oldKey] end
+            Values[oldKey] = nil
+        end
+        Values["Aim/TB/Melee Check"] = nil
+        Values["Aim/CHK/V2 Checks Migrated"] = true
+    end
+
+    local CHK = "Aim/CHK/"
+    local function wallchk()   return Values[CHK .. "Wall Check"] end
+    local function kochk()     return Values[CHK .. "KO Check"] end
+    local function gunchk()    return Values[CHK .. "Gun Check"] end
+    local function friendchk() return Values[CHK .. "Friend Check"] end
+    local function crewchk()   return Values[CHK .. "Crew Check"] end
+
+    -- в”Ђв”Ђ scatter: 200-point body sampling в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local SAMPLE_PARTS = {
         "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
@@ -138,7 +208,7 @@ local function features(ctx)
         local bestD, bestPos, bestPart = math.huge, nil, nil
         for _, pt in ipairs(pts) do
             local wpos = (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred
-            local sc, on = cam:WorldToViewportPoint(wpos)
+            local sc, on = cam:WorldToScreenPoint(wpos)
             if on then
                 local d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude
                 if d < bestD then bestD = d; bestPos = wpos; bestPart = pt.part end
@@ -147,61 +217,194 @@ local function features(ctx)
         return bestPos, bestPart
     end
 
-    -- ── targeting state ────────────────────────────────────────────────
+    -- в”Ђв”Ђ targeting state в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local target_pos  = Vector3.zero
     local target_part = nil
     local target_char = nil
     local targeting   = false
-
     local function isAlive(char)
         local h = char and char:FindFirstChildOfClass("Humanoid")
         return h and h.Health > 0
     end
 
-    -- FOV check against mouse position
+    local function wallBlocked(char)
+        local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+        if not part then return true end
+        local origin = workspace.CurrentCamera.CFrame.Position
+        local direction = part.Position - origin
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local lc = lp.Character
+        params.FilterDescendantsInstances = lc and {lc, char} or {char}
+        return workspace:Raycast(origin, direction, params) ~= nil
+    end
+
+    local function isKOd(p)
+        -- workspace.Players.<name>.BodyEffects["K.O"] BoolValue
+        local char = p.Character
+        if not char then return false end
+        local be = workspace:FindFirstChild("Players") and workspace.Players:FindFirstChild(p.Name)
+        if not be then be = char end
+        local bodyFx = be:FindFirstChild("BodyEffects") or char:FindFirstChild("BodyEffects")
+        if bodyFx then
+            local ko = bodyFx:FindFirstChild("K.O") or bodyFx:FindFirstChild("KO")
+            if ko and ko:IsA("BoolValue") then return ko.Value end
+        end
+        return false
+    end
+
+    local friendCache = setmetatable({}, {__mode = "k"})
+    local checksStopped = false
+    track({Disconnect = function() checksStopped = true; table.clear(friendCache) end})
+    local function isFriend(player)
+        local now = os.clock()
+        local entry = friendCache[player]
+        if entry and (entry.pending or now < entry.expires) then return entry.value ~= false end
+        entry = {pending = true, expires = now + 30}
+        friendCache[player] = entry
+        task.spawn(function()
+            local ok, value = pcall(lp.IsFriendsWith, lp, player.UserId)
+            if checksStopped or __SAV2_DEAD[1] or friendCache[player] ~= entry then return end
+            entry.pending = false
+            if ok then entry.value = value end
+            entry.expires = os.clock() + (ok and 30 or 5)
+        end)
+        return true
+    end
+
+    local function getCrewOf(p)
+        -- Players.<name>.DataFolder.Information.Crew StringValue
+        local df = p:FindFirstChild("DataFolder")
+        if df then
+            local info = df:FindFirstChild("Information")
+            if info then
+                local crew = info:FindFirstChild("Crew")
+                if crew and (crew:IsA("StringValue") or crew:IsA("IntValue") or crew:IsA("NumberValue"))
+                    and tostring(crew.Value) ~= "" and tostring(crew.Value) ~= "0" then
+                    return tostring(crew.Value)
+                end
+            end
+        end
+        return nil
+    end
+
+    local function sameCrew(player)
+        local mc = getCrewOf(lp)
+        if mc == nil or mc == "" then return false end
+        local tc = getCrewOf(player)
+        return tc ~= nil and tc ~= "" and mc == tc
+    end
+
+    local MELEE_FOOD = {"knife","bat","fist","food","burger","pizza","coffee","hotdog","sandwich","donut","brick"}
+    local function lpHasGun()
+        local char = lp.Character
+        local tool = char and char:FindFirstChildWhichIsA("Tool")
+        if not tool then return false end
+        local name = tool.Name:lower()
+        for _, keyword in ipairs(MELEE_FOOD) do
+            if name:find(keyword, 1, true) then return false end
+        end
+        local handle = tool:FindFirstChild("Handle")
+        local ammo = tool:FindFirstChild("Ammo") or tool:FindFirstChild("ammo") or tool:FindFirstChild("AMMO")
+        return handle ~= nil and handle:IsA("BasePart")
+            and (tool:GetAttribute("IsAGun") == true or (ammo ~= nil and (ammo:IsA("IntValue") or ammo:IsA("NumberValue"))))
+    end
+
+    -- FOV check: proximity()=true → closest to crosshair; false → closest to local player physically
     local function getTarget()
+        if gunchk() and not lpHasGun() then return nil end
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
+        local lpChar   = lp.Character
+        local lpRoot   = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
+        local byMouse  = proximity()
         local best, bd = nil, math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p == lp then continue end
             if teamcheck() and lp.Team ~= nil and lp.Team == p.Team then continue end
             local char = p.Character
             if not isAlive(char) then continue end
+            if kochk()     and isKOd(p)      then continue end
+            if friendchk() and isFriend(p)   then continue end
+            if crewchk()   and sameCrew(p)   then continue end
+            if wallchk() and wallBlocked(char) then continue end
             local part = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
             if not part then continue end
-            local sc, on = cam:WorldToViewportPoint(part.Position)
-            if not on then continue end
-            local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
-            if d < fov() and d < bd then best = p; bd = d end
+            if byMouse then
+                -- proximity to mouse cursor (screen-space)
+                local sc, on = cam:WorldToScreenPoint(part.Position)
+                if not on then continue end
+                local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
+                if d < fov() and d < bd then
+                    -- also check on-screen (Z>0)
+                    if sc.Z > 0 then best = p; bd = d end
+                end
+            else
+                -- proximity to local player (world-space) — still must be within FOV on screen
+                local sc, on = cam:WorldToScreenPoint(part.Position)
+                if not on or sc.Z <= 0 then continue end
+                local screenD = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
+                if screenD >= fov() then continue end
+                if lpRoot then
+                    local wd = (part.Position - lpRoot.Position).Magnitude
+                    if wd < bd then best = p; bd = wd end
+                else
+                    if screenD < bd then best = p; bd = screenD end
+                end
+            end
         end
         return best
     end
 
-    -- ── FOV circle (follows mouse) ─────────────────────────────────────
+    -- в”Ђв”Ђ FOV circle (follows mouse) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
-    local circle
+    local FOV_COLORS = {
+        Red   = Color3.fromRGB(255, 70, 70),
+        White = Color3.fromRGB(240, 240, 240),
+        Blue  = Color3.fromRGB(80, 160, 255),
+        Green = Color3.fromRGB(80, 220, 80),
+        Gray  = Color3.fromRGB(130, 130, 130),
+    }
+    local function fovColor()    return FOV_COLORS[Values[P.."FOV Color"]] or FOV_COLORS.Red end
+    local function fovThick()    return Values[P.."FOV Thickness"] or 1 end
+    local function showFov()     return Values[P.."Show FOV"] == true end
+
+    local circle, circleOutline
     pcall(function()
+        circleOutline           = Drawing.new("Circle")
+        circleOutline.Visible   = false
+        circleOutline.Thickness = 3
+        circleOutline.NumSides  = 26
+        circleOutline.Color     = Color3.fromRGB(0, 0, 0)
+        circleOutline.Filled    = false
+
         circle           = Drawing.new("Circle")
         circle.Visible   = false
-        circle.Thickness = 1.5
-        circle.NumSides  = 64
-        circle.Color     = Color3.fromRGB(120, 120, 120)
+        circle.Thickness = 1
+        circle.NumSides  = 26
+        circle.Color     = Color3.fromRGB(255, 70, 70)
         circle.Filled    = false
     end)
 
     track(RunService.RenderStepped:Connect(function()
         local cam      = workspace.CurrentCamera
         local mousePos = UserInputService:GetMouseLocation()
+        local showCircle = enabled() and showFov()
         if circle then
-            circle.Position = mousePos
-            circle.Radius   = fov()
-            circle.Visible  = enabled() and true or false
+            circle.Position  = mousePos
+            circle.Radius    = fov()
+            circle.Thickness = fovThick()
+            circle.Visible   = showCircle
+        end
+        if circleOutline then
+            circleOutline.Position = mousePos
+            circleOutline.Radius   = fov()
+            circleOutline.Visible  = showCircle
         end
         if not enabled() then
             targeting = false; target_char = nil
-            if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
+            if circle then circle.Color = fovColor() end
             return
         end
         local t = getTarget()
@@ -209,11 +412,11 @@ local function features(ctx)
             local char = t.Character
             target_char = char
             if scatter() then
-                local sp = proximity() and mousePos or Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+                local sp = proximity() and mousePos or (Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2) + game:GetService("GuiService"):GetGuiInset())
                 local pos, part = getClosestPoint(char, sp)
                 if pos then
                     target_pos = pos; target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
                     return
                 end
             else
@@ -223,16 +426,16 @@ local function features(ctx)
                     local vel = root and root.AssemblyLinearVelocity or Vector3.zero
                     target_pos = part.Position + vel * prediction()
                     target_part = part; targeting = true
-                    if circle then circle.Color = Color3.fromRGB(255, 80, 80) end
+                    if circle then circle.Color = Color3.fromRGB(255, 70, 70) end
                     return
                 end
             end
         end
-        targeting = false; target_char = nil
-        if circle then circle.Color = Color3.fromRGB(120, 120, 120) end
+        targeting = false; target_char = nil; target_pos = Vector3.zero; target_part = nil
+        if circle then circle.Color = fovColor() end
     end))
 
-    -- ── beam redirect (cluster mode only) ─────────────────────────────
+    -- в”Ђв”Ђ beam redirect (cluster mode only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     -- Match local visual rays to redirected results in either creation order.
     -- No global FIFO: another player's ray cannot consume a local pellet.
@@ -387,6 +590,39 @@ local function features(ctx)
 
     local mouse_remote = nil
     local mouse_arg    = nil
+    local gun_conn
+    local validMouseAim
+    local function connectGun(tool)
+        if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
+        gun_conn = tool.Activated:Connect(function()
+            if __SAV2_DEAD[1] then return end
+            if enabled() and targeting and mouse_remote and saMethod() == "MousePos"
+                and validMouseAim and validMouseAim(tool) then
+                mouse_remote:FireServer(mouse_arg, target_pos)
+            end
+        end)
+    end
+    local characterConnections = {}
+    local function clearCharacterConnections()
+        for _, connection in ipairs(characterConnections) do connection:Disconnect() end
+        table.clear(characterConnections)
+        if gun_conn then gun_conn:Disconnect(); gun_conn = nil end
+    end
+    local function hookChar(char)
+        clearCharacterConnections()
+        local tool = char:FindFirstChildWhichIsA("Tool")
+        if tool then connectGun(tool) end
+        table.insert(characterConnections, char.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") then connectGun(child) end
+        end))
+        table.insert(characterConnections, char.ChildRemoved:Connect(function(child)
+            if child:IsA("Tool") and gun_conn then gun_conn:Disconnect(); gun_conn = nil end
+        end))
+    end
+    track(lp.CharacterAdded:Connect(hookChar))
+    if lp.Character then hookChar(lp.Character) end
+    track({Disconnect = clearCharacterConnections})
+
     -- Cache unbound engine methods BEFORE installing __namecall. Calling these
     -- with an explicit receiver avoids overwriting the active FireServer method.
     local shotIsA = game.IsA
@@ -485,6 +721,11 @@ local function features(ctx)
         return ok and result or nil
     end
 
+    validMouseAim = function(tool)
+        local handle = tool and shotFindChild(tool, "Handle")
+        return validatedTargetHit(shotContext(handle, target_char, target_part), target_pos) ~= nil
+    end
+
     local function physicalPellet(original, hit)
         local pellet = type(original) == "table" and table.clone(original) or {}
         pellet.Result1 = hit.Position; pellet.Result2 = hit.Instance; pellet.Result3 = hit.Normal
@@ -568,12 +809,195 @@ local function features(ctx)
     setreadonly(mt, true)
 
 
+
+    -- ── ESP (juju style) ──────────────────────────────────────────────────────
+
+    local EV = "Vis/ESP/"
+    local function espBox()      return Values[EV.."Box ESP"] end
+    local function espName()     return Values[EV.."Name"] end
+    local function espHealth()   return Values[EV.."Health Bar"] end
+    local function espDist()     return Values[EV.."Distance"] end
+    local function espTracers()  return Values[EV.."Tracers"] end
+    local function espBoxStyle() return Values[EV.."Box Style"] or "Corner" end
+    local function espEnemOnly() return Values[EV.."Enemy Only"] ~= false end
+
+    local espObjs = {}
+
+    -- juju formula: UpperTorso ± 0.5 → multiply by 6/4
+    local function get2DBounds(char)
+        local cam = workspace.CurrentCamera
+        local hrp = char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return nil end
+        local above, onScreen = cam:WorldToViewportPoint(hrp.Position + Vector3.new(0, 0.5, 0))
+        if not onScreen or above.Z < 0 then return nil end
+        local below = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 0.5, 0))
+        local div = below.Y - above.Y
+        if div <= 0 then return nil end
+        local ys = div * 6; local xs = div * 4
+        return { x = below.X - xs*0.5, y = below.Y - ys*0.5, w = xs, h = ys }
+    end
+
+    local function newDraw(cls, props)
+        local ok, d = pcall(Drawing.new, cls)
+        if not ok then return nil end
+        for k, v in pairs(props) do pcall(function() d[k] = v end) end
+        return d
+    end
+
+    local function makeESPObj()
+        local W = Color3.fromRGB(255,255,255)
+        local BK = Color3.fromRGB(0,0,0)
+        return {
+            -- box: outer outline (black 3px) + inner colored (1px)
+            box_outline = newDraw("Square", {Filled=false, Color=BK,  Thickness=3, ZIndex=1, Visible=false}),
+            box         = newDraw("Square", {Filled=false, Color=W,   Thickness=1, ZIndex=2, Visible=false}),
+            fill        = newDraw("Square", {Filled=true,  Color=BK,  ZIndex=1, Visible=false}),
+            -- name: Size 11, UI font, centered, outline
+            name = newDraw("Text", {Size=11, Font=2, Color=W, Outline=true, Center=true, Visible=false}),
+            -- tool/dist: Size 9, Mono font
+            dist = newDraw("Text", {Size=9, Font=3, Color=Color3.fromRGB(200,200,200), Outline=true, Center=true, Visible=false}),
+            -- health bar: 1px wide bar + 3px wide black outline (juju style)
+            hb_outline = newDraw("Square", {Filled=true, Color=BK, ZIndex=1, Visible=false}),
+            hb         = newDraw("Square", {Filled=true, Color=Color3.fromRGB(0,255,0), ZIndex=2, Visible=false}),
+            -- tracer
+            tracer = newDraw("Line", {Color=W, Thickness=1, Visible=false}),
+            -- corners (16: 8 black outline + 8 colored)
+            corners = (function()
+                local t = {}
+                for i=1,16 do t[i] = newDraw("Line", {Color=BK, Thickness=1, Visible=false}) end
+                return t
+            end)(),
+        }
+    end
+
+    local function hideESPObj(o)
+        if not o then return end
+        local function h(d) if d then d.Visible = false end end
+        h(o.box_outline); h(o.box); h(o.fill); h(o.name); h(o.dist)
+        h(o.hb_outline); h(o.hb); h(o.tracer)
+        for _, l in ipairs(o.corners or {}) do h(l) end
+    end
+    local function removeESPObj(o)
+        if not o then return end
+        local function r(d) if d then pcall(function() d:Remove() end) end end
+        r(o.box_outline); r(o.box); r(o.fill); r(o.name); r(o.dist)
+        r(o.hb_outline); r(o.hb); r(o.tracer)
+        for _, l in ipairs(o.corners or {}) do r(l) end
+    end
+
+    local function getESPColor(p)
+        if lp.Team and p.Team and lp.Team == p.Team then return Color3.fromRGB(80,160,255) end
+        return Color3.fromRGB(255,70,70)
+    end
+
+    local function updateESPObj(o, p)
+        local char  = p.Character
+        local b     = char and get2DBounds(char)
+        if not b then hideESPObj(o); return end
+
+        local hum   = char:FindFirstChildOfClass("Humanoid")
+        local root  = char:FindFirstChild("HumanoidRootPart")
+        local hp    = hum and hum.Health    or 0
+        local maxHp = hum and hum.MaxHealth or 100
+        local hpF   = maxHp > 0 and math.clamp(hp/maxHp, 0, 1) or 0
+        local col   = getESPColor(p)
+        local cam   = workspace.CurrentCamera
+        local d3    = root and math.floor((cam.CFrame.Position - root.Position).Magnitude) or 0
+        local x, y, w, h = b.x, b.y, b.w, b.h
+
+        -- Box
+        if espBox() then
+            if espBoxStyle() == "Corner" then
+                o.box.Visible = false; o.box_outline.Visible = false; o.fill.Visible = false
+                local cw, ch = w*0.26, h*0.22
+                local function sc(i, ax, ay, bx, by, t, c)
+                    local l = o.corners[i]; if not l then return end
+                    l.From=Vector2.new(ax,ay); l.To=Vector2.new(bx,by)
+                    l.Thickness=t; l.Color=c; l.Visible=true
+                end
+                local BK = Color3.fromRGB(0,0,0)
+                -- black outline corners (Thickness 3)
+                sc(1,x,y,x+cw,y,3,BK);    sc(2,x,y,x,y+ch,3,BK)
+                sc(3,x+w,y,x+w-cw,y,3,BK);sc(4,x+w,y,x+w,y+ch,3,BK)
+                sc(5,x,y+h,x+cw,y+h,3,BK);sc(6,x,y+h,x,y+h-ch,3,BK)
+                sc(7,x+w,y+h,x+w-cw,y+h,3,BK);sc(8,x+w,y+h,x+w,y+h-ch,3,BK)
+                -- colored corners (Thickness 1.5)
+                sc(9,x,y,x+cw,y,1.5,col);    sc(10,x,y,x,y+ch,1.5,col)
+                sc(11,x+w,y,x+w-cw,y,1.5,col);sc(12,x+w,y,x+w,y+ch,1.5,col)
+                sc(13,x,y+h,x+cw,y+h,1.5,col);sc(14,x,y+h,x,y+h-ch,1.5,col)
+                sc(15,x+w,y+h,x+w-cw,y+h,1.5,col);sc(16,x+w,y+h,x+w,y+h-ch,1.5,col)
+            else
+                for _, l in ipairs(o.corners) do l.Visible = false end
+                -- outer black outline (+2px each side)
+                o.box_outline.Position=Vector2.new(x-1,y-1); o.box_outline.Size=Vector2.new(w+2,h+2)
+                o.box_outline.Visible=true
+                -- inner colored box
+                o.box.Position=Vector2.new(x,y); o.box.Size=Vector2.new(w,h)
+                o.box.Color=col; o.box.Visible=true
+                -- fill
+                o.fill.Position=Vector2.new(x,y); o.fill.Size=Vector2.new(w,h)
+                o.fill.Color=col; o.fill.Transparency=0.1; o.fill.Visible=true
+            end
+        else
+            for _, l in ipairs(o.corners) do l.Visible=false end
+            o.box.Visible=false; o.box_outline.Visible=false; o.fill.Visible=false
+        end
+
+        -- Name above box
+        if espName() and o.name then
+            o.name.Text = p.Name; o.name.Color = col
+            o.name.Position = Vector2.new(x + w*0.5, y - (o.name.TextBounds.Y or 14) - 4)
+            o.name.Visible = true
+        elseif o.name then o.name.Visible = false end
+
+        -- Distance
+        if espDist() and o.dist then
+            o.dist.Text = d3.."m"
+            o.dist.Position = Vector2.new(x + w*0.5, y + h + 3)
+            o.dist.Visible = true
+        elseif o.dist then o.dist.Visible = false end
+
+        -- Health bar (juju: 1px wide, left side, black 3px outline)
+        if espHealth() then
+            local bx = x - 6
+            local fillH = h * hpF
+            -- outline: 3px wide, full height + 6px
+            o.hb_outline.Position=Vector2.new(bx-1, y-3); o.hb_outline.Size=Vector2.new(3, h+6); o.hb_outline.Visible=true
+            -- bar: 1px wide, fills from bottom
+            local hpCol = Color3.fromRGB(math.floor(255*(1-hpF)), math.floor(220*hpF), 0)
+            o.hb.Color=hpCol; o.hb.Position=Vector2.new(bx, y+h-fillH); o.hb.Size=Vector2.new(1, fillH+4); o.hb.Visible=true
+        else o.hb_outline.Visible=false; o.hb.Visible=false end
+
+        -- Tracer
+        if espTracers() and o.tracer and root then
+            local vp = workspace.CurrentCamera.ViewportSize
+            local rs = workspace.CurrentCamera:WorldToViewportPoint(root.Position)
+            o.tracer.From=Vector2.new(vp.X*0.5, vp.Y); o.tracer.To=Vector2.new(rs.X, rs.Y)
+            o.tracer.Color=col; o.tracer.Transparency=0.4; o.tracer.Visible=true
+        elseif o.tracer then o.tracer.Visible=false end
+    end
+
+    track(RunService.Heartbeat:Connect(function()
+        local anyESP = espBox() or espName() or espHealth() or espDist() or espTracers()
+        for pName, obj in pairs(espObjs) do
+            if not Players:FindFirstChild(pName) then removeESPObj(obj); espObjs[pName]=nil end
+        end
+        if not anyESP then for _, obj in pairs(espObjs) do hideESPObj(obj) end; return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p == lp then continue end
+            if not espObjs[p.Name] then espObjs[p.Name] = makeESPObj() end
+            if espEnemOnly() and lp.Team ~= nil and p.Team == lp.Team then hideESPObj(espObjs[p.Name]); continue end
+            updateESPObj(espObjs[p.Name], p)
+        end
+    end))
     track({ Disconnect = function()
         setreadonly(mt, false); mt.__namecall = old_nc; mt.__index = old_idx; setreadonly(mt, true)
         if circle then pcall(function() circle:Remove() end) end
+        if circleOutline then pcall(function() circleOutline:Remove() end) end
+        for _, obj in pairs(espObjs) do removeESPObj(obj) end; espObjs = {}
     end })
 
-    -- ── toggle keybind ─────────────────────────────────────────────────
+    -- в”Ђв”Ђ toggle keybind в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
     local kCache = {}
     local function keyOf(n)
@@ -662,6 +1086,7 @@ local function features(ctx)
         return p
     end
 
+
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
         local kCode = keyOf(Values[AV .. "AimViewer Key"] or "RightControl")
@@ -721,15 +1146,6 @@ local function features(ctx)
 
     -- ── Triggerbot ────────────────────────────────────────────────────────────
     do
-    local function kochk() return Values["Aim/TB/KO Check"] ~= false end
-    local function isKOd(player)
-        local effects = player.Character and player.Character:FindFirstChild("BodyEffects")
-        local flag = effects and (effects:FindFirstChild("K.O") or effects:FindFirstChild("KO"))
-        return flag and flag:IsA("BoolValue") and flag.Value == true
-    end
-    local function friendchk() return false end
-    local function crewchk() return false end
-    local function sameCrew(_) return false end
     -- Pure timing state: no delayed firing jobs survive a changed target/tool.
     local function newTriggerState()
         local state = {nextShot = setmetatable({}, {__mode = "k"}), stopped = false}
@@ -869,7 +1285,7 @@ local function features(ctx)
     end
     local function tbCandidate(tool, info, now)
         local player, character, part, aim
-        local silentActive = enabled() and targeting and saMethod() == "ShootGun"
+        local silentActive = enabled() and targeting
         if Values[TB .. "Use Silent Aim Target"] then
             if not silentActive then return nil end
             character, part, aim = target_char, target_part, target_pos
@@ -887,6 +1303,7 @@ local function features(ctx)
         end
         if not player or player == lp or not character or not part or not part:IsA("BasePart") then return nil end
         if not isAlive(character) or (kochk() and isKOd(player)) then return nil end
+        if gunchk() and not lpHasGun() then return nil end
         if teamcheck() and lp.Team ~= nil and lp.Team == player.Team then return nil end
         if friendchk() and tbFriend(player, now) ~= false then return nil end
         if crewchk() and sameCrew(player) then return nil end
@@ -1032,12 +1449,15 @@ end
 
 -- ---------------------------------------------------------------- loader + start
 
-local L = EXORA.Loader.new({ title = "silent aim", minTime = 2.5 })
+local LAST_UPDATE = "08.12.2025"
+
+local L = EXORA.Loader.new({ title = "Des Hood / Silent Aim v2", minTime = 2.5 })
 local steps = {
     { "Checking executor", function()
         return "Executor: " .. table.concat({ identifyexecutor and identifyexecutor() or "unknown" }, " ")
     end, 0.5 },
-    { "Preparing interface...", nil, 0.4 },
+    { "Last update: " .. LAST_UPDATE, nil, 0.4 },
+    { "Preparing interface...", nil, 0.3 },
 }
 if L:Run(steps, 0, 28) then
     EXORA.Start(L, { id = "silentaim", pages = PAGES, features = features })

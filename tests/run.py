@@ -40,8 +40,18 @@ with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
             text = (fixtures / 'trigger.luau').read_text(encoding='utf-8')
             if name == 'zhd':
                 text = text.replace('local __DES_DEAD={false}', 'Values["Aim/TB/Tool Check"]=true\nlocal __DES_DEAD={false}')
+            if name == 'silentaim_v2':
+                text = text.replace('-- INSERT_TRIGGER_STATE', 'local checkOwnGun, ownGun = false, true\nlocal function gunchk() return checkOwnGun end\nlocal function lpHasGun() return ownGun end\n-- INSERT_TRIGGER_STATE')
+                text = text.replace('enemy.ko=false;local ff=', 'enemy.ko=false;checkOwnGun=true;ownGun=false;tickAt(9.35);assert(shots()==7,"shared Gun Check");checkOwnGun=false;ownGun=true;local ff=')
             text = text.replace('-- INSERT_TRIGGER_STATE', state).replace('-- INSERT_TRIGGERBOT', trigger)
             run_fixture(name+'-trigger', text, directory)
+    source = (root/'games/silentaim_v2.lua').read_text(encoding='utf-8')
+    menu = block(source, 'local PAGES =', '-- ---------------------------------------------------------------- game logic')
+    checks = block(source, '    -- Migrate v2', '    local SAMPLE_PARTS')
+    targeting = block(source, '    local function isAlive', '    local FOV_COLORS')
+    text = (fixtures/'v2-checks.luau').read_text(encoding='utf-8')
+    text = text.replace('-- INSERT_MENU', menu).replace('-- INSERT_CHECKS', checks).replace('-- INSERT_TARGETING', targeting)
+    run_fixture('silentaim-v2-menu-and-checks', text, directory)
     source = (root/'games/boomhood.lua').read_text(encoding='utf-8')
     helpers = block(source, '    -- Validate from the actual weapon origin', '    -- ---------- silent aim (Boom Hood)')
     wrapper = block(source, '        local function candidate(origin, range)', '        GM.getAim = wrapper')
