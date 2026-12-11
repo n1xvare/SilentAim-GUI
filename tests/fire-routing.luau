@@ -94,9 +94,10 @@ local target_char = {_type="Instance", Parent=workspace}
 local target_pos, target_part, targeting = V(100), {_type="Instance", ClassName="BasePart",
     Parent=target_char, Position=V(90), Material="Plastic"}, true
 local rayOverride, rayCalls = nil, 0
+local expectedOrigin = muzzle.WorldPosition
 workspace.Raycast = function(self, origin, direction, params)
     rayCalls += 1
-    assert(self == workspace and origin == muzzle.WorldPosition, "use muzzle, not camera")
+    assert(self == workspace and origin == expectedOrigin, "use weapon origin, not camera")
     local limit = weapon.Children and weapon.Children.Range and weapon.Children.Range.Value or weapon.Attributes.Range
     if game.PlaceId == 106336635595718 then limit = math.min(limit, 200) end
     assert(direction.Magnitude <= limit, "finite segment inside weapon range")
@@ -208,6 +209,8 @@ weapon.Attributes.Range = 120
 handle.Children.Muzzle = nil
 assert(expectOriginal(single(), "missing muzzle") == 0)
 handle.Children.Muzzle = muzzle
+
+-- INSERT_TACTICAL_CASES
 
 rayOverride = nil
 sent = send(single())

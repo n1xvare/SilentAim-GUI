@@ -683,7 +683,16 @@ local function features(ctx)
             local range = weaponShotRange(tool)
             if not range then return nil end
             local muzzle = shotFindChild(handle, "Muzzle")
-            if not muzzle or not shotIsA(muzzle, "Attachment") then return nil end
+            local origin
+            if muzzle and shotIsA(muzzle, "Attachment") then
+                origin = muzzle.WorldPosition
+            elseif not muzzle and game.PlaceId == 113928134622362 and tool.Name == "[TacticalShotgun]" then
+                -- This place's Tactical inventory has a Handle but no Muzzle attachment.
+                -- Keep the fallback scoped to that observed variant and retain all range/path checks.
+                origin = handle.Position
+            else
+                return nil
+            end
             local params = RaycastParams.new()
             params.FilterType = Enum.RaycastFilterType.Exclude
             -- These rays test obstruction, not current-body intersection: the
@@ -692,7 +701,7 @@ local function features(ctx)
             local ignored = shotFindChild(workspace, "Ignored")
             params.FilterDescendantsInstances = ignored and {localChar, character, ignored} or {localChar, character}
             params.IgnoreWater = true
-            return {origin = muzzle.WorldPosition, range = math.min(range, 15000),
+            return {origin = origin, range = math.min(range, 15000),
                 part = part, actualPosition = part.Position, material = part.Material, params = params}
         end)
         return ok and context or nil
