@@ -1059,26 +1059,30 @@ local function features(ctx)
         Ignored.Parent = workspace
     end
 
-    local function makeTracer(from, to, color)
+    local function updateTracer(part, from, to, color)
         local dir = to - from
-        if dir.Magnitude < 1 then return nil end
+        if dir.Magnitude < 1 then
+            if part then part.Transparency = 1 end
+            return part
+        end
+        if not part or not part.Parent then
+            part = Instance.new("Part")
+            part.Name = "AVTracer"
+            part.Anchored = true
+            part.CanCollide = false
+            part.CanQuery = false
+            part.CanTouch = false
+            part.Shape = Enum.PartType.Cylinder
+            part.Material = Enum.Material.Neon
+            part.BrickColor = BrickColor.new(color)
+            part.Parent = Ignored
+        end
         local len = math.clamp(dir.Magnitude, 5, 500)
-        local p = Instance.new("Part")
-        p.Name         = "AVTracer"
-        p.Anchored     = true
-        p.CanCollide   = false
-        p.CanQuery     = false
-        p.CanTouch     = false
-        p.Shape        = Enum.PartType.Cylinder
-        p.Size         = Vector3.new(len, 0.08, 0.08)
-        p.Transparency = 0.2
-        p.Material     = Enum.Material.Neon
-        p.BrickColor   = BrickColor.new(color)
-        p.CFrame       = CFrame.new(from, from + dir.Unit) * CFrame.new(0, 0, -len * 0.5) * CFrame.Angles(0, math.pi / 2, 0)
-        p.Parent       = Ignored
-        return p
+        part.Size = Vector3.new(len, 0.08, 0.08)
+        part.CFrame = CFrame.new(from, from + dir.Unit) * CFrame.new(0, 0, -len * 0.5) * CFrame.Angles(0, math.pi / 2, 0)
+        part.Transparency = 0.2
+        return part
     end
-
 
     track(UserInputService.InputBegan:Connect(function(inp, gpe)
         if gpe then return end
@@ -1089,47 +1093,47 @@ local function features(ctx)
     end))
 
     local selfTracer, targetTracer = nil, nil
-
+    local lastViewerUpdate = 0
     track(RunService.Heartbeat:Connect(function()
-        if selfTracer   then selfTracer:Destroy();   selfTracer   = nil end
-        if targetTracer then targetTracer:Destroy(); targetTracer = nil end
-        if not avEnabled() then return end
+        if not avEnabled() then
+            if selfTracer then selfTracer.Transparency = 1 end
+            if targetTracer then targetTracer.Transparency = 1 end
+            return
+        end
+        local now = os.clock()
+        if now - lastViewerUpdate < 1 / 20 then return end
+        lastViewerUpdate = now
 
         local char = lp.Character
-        if char then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                local handle = getHandle(char)
-                local aim    = getAimPos(char, true)
-                if handle and aim then
-                    selfTracer = makeTracer(handle.Position, aim, "Bright green")
-                end
-            end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local handle = hum and hum.Health > 0 and getHandle(char)
+        local aim = handle and getAimPos(char, true)
+        if handle and aim then
+            selfTracer = updateTracer(selfTracer, handle.Position, aim, "Bright green")
+        elseif selfTracer then
+            selfTracer.Transparency = 1
         end
 
-        do
-            local avName = (Values[AV .. "Watch Target"] or ""):match("^%s*(.-)%s*$")
-            if avName ~= "" then
-                local low = avName:lower()
-                for _, tp in ipairs(Players:GetPlayers()) do
-                    if tp == lp then continue end
-                    if tp.Name:lower() == low or tp.DisplayName:lower() == low
-                    or tp.Name:lower():find(low, 1, true) then
-                        if tp.Character then
-                            local hum2 = tp.Character:FindFirstChildOfClass("Humanoid")
-                            if hum2 and hum2.Health > 0 then
-                                local handle2 = getHandle(tp.Character)
-                                local aim2    = getAimPos(tp.Character, false)
-                                if handle2 and aim2 then
-                                    targetTracer = makeTracer(handle2.Position, aim2, "Bright red")
-                                end
-                            end
-                        end
-                        break
+        local found = false
+        local avName = (Values[AV .. "Watch Target"] or ""):match("^%s*(.-)%s*$")
+        if avName ~= "" then
+            local low = avName:lower()
+            for _, tp in ipairs(Players:GetPlayers()) do
+                if tp ~= lp and (tp.Name:lower() == low or tp.DisplayName:lower() == low
+                    or tp.Name:lower():find(low, 1, true)) then
+                    local targetChar = tp.Character
+                    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+                    local targetHandle = targetHum and targetHum.Health > 0 and getHandle(targetChar)
+                    local targetAim = targetHandle and getAimPos(targetChar, false)
+                    if targetHandle and targetAim then
+                        targetTracer = updateTracer(targetTracer, targetHandle.Position, targetAim, "Bright red")
+                        found = true
                     end
+                    break
                 end
             end
         end
+        if not found and targetTracer then targetTracer.Transparency = 1 end
     end))
 
     track({ Disconnect = function()
