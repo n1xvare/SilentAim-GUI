@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
             text = text.replace('-- INSERT_TRIGGER_STATE', state).replace('-- INSERT_TRIGGERBOT', trigger)
             run_fixture(name+'-trigger', text, directory)
     des = (root/'games/deshood.lua').read_text(encoding='utf-8')
-    triple = block(des, '    -- One native activation per equipped gun', '    -- ── Triggerbot')
+    triple = block(des, '    -- A real shot from any of the three guns', '    -- ── Triggerbot')
     run_fixture('deshood-triple-shot', (fixtures/'triple-shot.luau').read_text(encoding='utf-8').replace('-- INSERT_TRIPLE', triple), directory)
     source = (root/'games/silentaim_v2.lua').read_text(encoding='utf-8')
     menu = block(source, 'local PAGES =', '-- ---------------------------------------------------------------- game logic')

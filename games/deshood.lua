@@ -6,7 +6,7 @@ ENV.__DES_DEAD = __DES_DEAD
 local BASE = ENV.EXORA_BASE or "https://raw.githubusercontent.com/n1xvare/SilentAim-GUI/main/"
 
 local EXORA = loadstring(game:HttpGet(BASE .. "main.lua?t=" .. os.time()))()
-local T, S, K, D, B = EXORA.T, EXORA.S, EXORA.K, EXORA.D, EXORA.B
+local T, S, K, D, B, KM = EXORA.T, EXORA.S, EXORA.K, EXORA.D, EXORA.B, EXORA.KM
 
 -- ---------------------------------------------------------------- menu rows
 
@@ -71,7 +71,7 @@ local PAGES = {
         { name = "Triple Shot", id = "TR", left = {
             T("Triple Shot Enabled", false),
         }, right = {
-            K("Triple Shot Key", "V"),
+            KM("Triple Shot Key", "V", "Triple Shot Mode", {"Always", "Toggle", "Hold"}, "Always"),
         }},
         { name = "Checks", id = "CHK", left = {
             T("Wall Check",   false),
@@ -1149,15 +1149,27 @@ local function features(ctx)
         if targetTracer then pcall(function() targetTracer:Destroy() end) end
     end })
 
-    -- One native activation per equipped gun; advance only after the ammo value drops.
+    -- A real shot from any of the three guns starts the two remaining native shots.
     local TR = "Aim/TR/"
-    local tripleRunning, tripleStopped, tripleFocused = false, false, true
+    local tripleRunning, tripleStopped, tripleFocused, tripleToggled = false, false, true, false
     local tripleSequence, tripleIndex, triplePhase = nil, 0, nil
     local tripleOriginal, tripleCharacter, tripleHumanoid, tripleAmmoBefore
     local tripleNextAt, tripleDeadline, triplePulse = 0, 0, nil
     local tripleLastShot = setmetatable({}, {__mode = "k"})
+    local tripleLastAmmo = setmetatable({}, {__mode = "k"})
+    local tripleWatched = setmetatable({}, {__mode = "k"})
+    local triplePending
     local tripleGui = game:GetService("GuiService")
     local tripleNames = {"[Revolver]", "[Double-Barrel SG]", "[TacticalShotgun]"}
+    local function tripleArmed()
+        if tripleStopped or __DES_DEAD[1] or not Values[TR .. "Triple Shot Enabled"]
+            or not tripleFocused or tripleGui.MenuIsOpen or UserInputService:GetFocusedTextBox() then return false end
+        local mode = Values[TR .. "Triple Shot Mode"] or "Always"
+        if mode == "Always" then return true end
+        if mode == "Toggle" then return tripleToggled end
+        local key = keyOf(Values[TR .. "Triple Shot Key"] or "V")
+        return key and UserInputService:IsKeyDown(key) or false
+    end
     local function tripleRelease()
         if triplePulse then
             local tool = triplePulse
@@ -1168,7 +1180,7 @@ local function features(ctx)
     local function tripleStop(restore)
         tripleRelease()
         local original, character, humanoid = tripleOriginal, tripleCharacter, tripleHumanoid
-        tripleRunning, tripleSequence, triplePhase = false, nil, nil
+        tripleRunning, tripleSequence, triplePhase, triplePending = false, nil, nil, nil
         tripleOriginal, tripleCharacter, tripleHumanoid = nil, nil, nil
         if restore and not tripleStopped and character and character == lp.Character
             and humanoid and humanoid.Health > 0 then
@@ -1179,59 +1191,115 @@ local function features(ctx)
             end
         end
     end
-    local function tripleTool(character, name)
+    local function tripleTool(character, name, allowEmpty)
         local tool = character:FindFirstChild(name) or lp.Backpack:FindFirstChild(name)
         local handle = tool and tool:FindFirstChild("Handle")
         local ammo = tool and tool:FindFirstChild("Ammo")
         local range = tool and tool:FindFirstChild("Range")
         if not tool or not tool.Enabled or not handle or not handle:IsA("BasePart")
-            or not ammo or not (ammo:IsA("IntValue") or ammo:IsA("NumberValue")) or ammo.Value < 1
+            or not ammo or not (ammo:IsA("IntValue") or ammo:IsA("NumberValue"))
+            or (not allowEmpty and ammo.Value < 1)
             or not range or not (range:IsA("NumberValue") or range:IsA("IntValue")) or range.Value <= 0 then return nil end
         return tool, ammo
     end
-    local function tripleStart()
-        if tripleStopped or tripleRunning or not Values[TR .. "Triple Shot Enabled"]
-            or not tripleFocused or tripleGui.MenuIsOpen or UserInputService:GetFocusedTextBox() then return end
+    local function tripleStart(first)
+        if tripleRunning or not tripleArmed() then return end
         local character = lp.Character
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        if not humanoid or humanoid.Health <= 0 then return end
+        if not humanoid or humanoid.Health <= 0 or first.Parent ~= character then return end
         local effects = character:FindFirstChild("BodyEffects")
         for _, flagName in ipairs({"K.O", "Dead", "Reload", "Cuff", "Shop"}) do
             local flag = effects and effects:FindFirstChild(flagName)
             if flag and flag:IsA("BoolValue") and flag.Value then return end
         end
         local sequence = {}
-        for _, name in ipairs(tripleNames) do
-            local tool = tripleTool(character, name)
-            if not tool or os.clock() < (tripleLastShot[tool] or 0) then return end
-            sequence[#sequence + 1] = tool
+        local firstIndex
+        for index, name in ipairs(tripleNames) do
+            local tool = tripleTool(character, name, name == first.Name)
+            if not tool then return end
+            sequence[index] = tool
+            if tool == first then firstIndex = index end
         end
-        tripleOriginal = character:FindFirstChildWhichIsA("Tool")
+        if not firstIndex then return end
+        local following = {
+            sequence[firstIndex % #sequence + 1],
+            sequence[(firstIndex + 1) % #sequence + 1],
+        }
+        tripleOriginal = first
         tripleCharacter, tripleHumanoid = character, humanoid
-        tripleSequence, tripleIndex, triplePhase = sequence, 1, "equip"
-        tripleNextAt, tripleDeadline = os.clock(), os.clock() + 1
+        tripleSequence, tripleIndex, triplePhase = following, 1, "equip"
+        tripleNextAt, tripleDeadline = os.clock(), os.clock() + 0.6
         tripleRunning = true
     end
     track(UserInputService.InputBegan:Connect(function(input, processed)
         if processed or tripleStopped then return end
         local key = keyOf(Values[TR .. "Triple Shot Key"] or "V")
-        if key and input.KeyCode == key then tripleStart() end
+        if key and input.KeyCode == key and Values[TR .. "Triple Shot Mode"] == "Toggle" then
+            tripleToggled = not tripleToggled
+            if not tripleToggled and tripleRunning then tripleStop(true) end
+        end
     end))
     track(UserInputService.WindowFocusReleased:Connect(function()
         tripleFocused = false
+        triplePending = nil
         if tripleRunning then tripleStop(true) end
     end))
     track(UserInputService.WindowFocused:Connect(function() tripleFocused = true end))
     track(UserInputService.TextBoxFocused:Connect(function()
+        triplePending = nil
         if tripleRunning then tripleStop(true) end
     end))
+    local function tripleWatch(tool)
+        if not tool or tripleWatched[tool] then return end
+        local ammo = tool:FindFirstChild("Ammo")
+        if not ammo then return end
+        tripleLastAmmo[tool] = ammo.Value
+        tripleWatched[tool] = tool.Activated:Connect(function()
+            if tripleRunning or triplePending or not tripleArmed()
+                or tool.Parent ~= lp.Character then return end
+            local current = ammo.Value
+            triplePending = {
+                tool = tool, character = lp.Character,
+                before = math.max(current, tripleLastAmmo[tool] or current),
+                deadline = os.clock() + 0.3,
+            }
+        end)
+    end
     track(RunService.Heartbeat:Connect(function()
-        if not tripleRunning then return end
         local now = os.clock()
+        local characterNow = lp.Character
+        if characterNow and lp.Backpack then
+            for _, name in ipairs(tripleNames) do
+                local tool = characterNow:FindFirstChild(name) or lp.Backpack:FindFirstChild(name)
+                tripleWatch(tool)
+                if tool then
+                    local ammo = tool:FindFirstChild("Ammo")
+                    if ammo then tripleLastAmmo[tool] = ammo.Value end
+                end
+            end
+        end
+        for tool, connection in pairs(tripleWatched) do
+            if tool.Parent ~= characterNow and tool.Parent ~= lp.Backpack then
+                connection:Disconnect()
+                tripleWatched[tool], tripleLastAmmo[tool] = nil, nil
+            end
+        end
+        if triplePending then
+            local pending = triplePending
+            local ammo = pending.tool:FindFirstChild("Ammo")
+            if not tripleArmed() or pending.character ~= lp.Character
+                or not ammo or now > pending.deadline then
+                triplePending = nil
+            elseif ammo.Value < pending.before then
+                triplePending = nil
+                tripleStart(pending.tool)
+            end
+        end
+        if not tripleRunning then return end
         local character, humanoid = tripleCharacter, tripleHumanoid
-        if tripleStopped or __DES_DEAD[1] or not Values[TR .. "Triple Shot Enabled"]
+        if not tripleArmed()
             or character ~= lp.Character or not humanoid or humanoid.Health <= 0
-            or not tripleFocused or tripleGui.MenuIsOpen or UserInputService:GetFocusedTextBox() then
+            then
             tripleStop(true); return
         end
         local tool = tripleSequence[tripleIndex]
@@ -1241,7 +1309,7 @@ local function features(ctx)
             local valid = tripleTool(character, tool.Name)
             if valid ~= tool then tripleStop(true); return end
             pcall(function() humanoid:EquipTool(tool) end)
-            triplePhase, tripleNextAt = "ready", now + 0.04
+            triplePhase, tripleNextAt = "ready", now
         elseif triplePhase == "ready" then
             if tool.Parent ~= character then
                 if now + 0.04 > tripleDeadline then tripleStop(true) end
@@ -1259,7 +1327,7 @@ local function features(ctx)
             if not ok then tripleStop(true); return end
             triplePulse = tool
             tripleLastShot[tool] = now + math.max(cooldown, 0.03)
-            triplePhase, tripleNextAt = "confirm", now + 0.02
+            triplePhase, tripleNextAt = "confirm", now
             tripleDeadline = now + 0.35
         elseif triplePhase == "confirm" then
             if now < tripleNextAt then return end
@@ -1276,6 +1344,7 @@ local function features(ctx)
     track({Disconnect = function()
         tripleStopped = true
         tripleStop(false)
+        for _, connection in pairs(tripleWatched) do connection:Disconnect() end
     end})
 
     -- ── Triggerbot ────────────────────────────────────────────────────────────

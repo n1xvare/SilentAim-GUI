@@ -30,11 +30,12 @@ local fired={}
 local consume=true
 local function gun(name,ammoCount,cooldown)
  local x=node("Tool",name,backpack)
+ x.Activated=signal()
  node("Part","Handle",x)
  node("IntValue","Ammo",x).Value=ammoCount
  node("NumberValue","Range",x).Value=70
  node("NumberValue","ShootingCooldown",x).Value=cooldown
- function x:Activate() fired[#fired+1]=self.Name;if consume then self.Children.Ammo.Value-=1 end end
+ function x:Activate() self.Activated:Fire();fired[#fired+1]=self.Name;if consume then self.Children.Ammo.Value-=1 end end
  function x:Deactivate() self.deactivated=(self.deactivated or 0)+1 end
  return x
 end
@@ -42,9 +43,10 @@ local rev=gun("[Revolver]",6,0.11)
 local db=gun("[Double-Barrel SG]",2,0.11)
 local tact=gun("[TacticalShotgun]",6,0.45)
 humanoid:EquipTool(rev)
-local Values={["Aim/TR/Triple Shot Enabled"]=true,["Aim/TR/Triple Shot Key"]="V"}
+local Values={["Aim/TR/Triple Shot Enabled"]=true,["Aim/TR/Triple Shot Key"]="V",["Aim/TR/Triple Shot Mode"]="Always"}
 local UserInputService={InputBegan=signal(),WindowFocusReleased=signal(),WindowFocused=signal(),TextBoxFocused=signal()}
 function UserInputService:GetFocusedTextBox() return nil end
+function UserInputService:IsKeyDown() return false end
 local gui={MenuIsOpen=false}
 local game={GetService=function(_,name) assert(name=="GuiService");return gui end}
 local RunService={Heartbeat=signal()}
@@ -55,24 +57,35 @@ local function keyOf(k) return k end
 -- INSERT_TRIPLE
 local function tick(t) now=t;RunService.Heartbeat:Fire() end
 local function press() UserInputService.InputBegan:Fire({KeyCode="V"},false) end
-press()
-for _,t in ipairs({0,0.02,0.05,0.08,0.10,0.15,0.18,0.21,0.25,0.28,0.31,0.35}) do tick(t) end
+local function manual(tool,t) now=t;humanoid:EquipTool(tool);tool:Activate() end
+tick(0);press();tick(0.01)
+assert(#fired==0,"Always arms but does not auto-fire")
+manual(rev,0.02)
+for _,t in ipairs({0.03,0.05,0.07,0.09,0.11,0.13}) do tick(t) end
 assert(#fired==3 and fired[1]==rev.Name and fired[2]==db.Name and fired[3]==tact.Name,"three native shots in order")
 assert(rev.Children.Ammo.Value==5 and db.Children.Ammo.Value==1 and tact.Children.Ammo.Value==5,"real ammo use")
 assert(character.Children[rev.Name]==rev,"restore original tool")
-assert(rev.deactivated==1 and db.deactivated==1 and tact.deactivated==1,"release each pulse")
-press();tick(0.4);tick(0.45);assert(#fired==3,"weapon cooldown blocks immediate repeat")
-UserInputService.WindowFocusReleased:Fire();tick(0.5);assert(#fired==3,"focus cancels")
+assert(db.deactivated==1 and tact.deactivated==1,"release extra pulses")
+manual(tact,0.7)
+for _,t in ipairs({0.71,0.73,0.75,0.77,0.79,0.81}) do tick(t) end
+assert(#fired==6 and fired[4]==tact.Name and fired[5]==rev.Name and fired[6]==db.Name,"any gun triggers the other two")
+assert(character.Children[tact.Name]==tact,"restore newly chosen gun")
+manual(rev,1)
+UserInputService.WindowFocusReleased:Fire();tick(1.02);assert(#fired==7,"focus cancels pending extras")
 UserInputService.WindowFocused:Fire()
 consume=false
-now=1
-press();for _,t in ipairs({1,1.05,1.08,1.11,1.2,1.4,1.5}) do tick(t) end
-assert(#fired==4,"no ammo decrease stops before next gun: "..#fired.." phase="..tostring(triplePhase))
-assert(character.Children[rev.Name]==rev,"restore after failed shot")
+manual(rev,1.5)
+for _,t in ipairs({1.51,1.6,1.85}) do tick(t) end
+assert(#fired==8,"no initial ammo decrease must not launch extras")
 consume=true
 db.Children.Ammo.Value=0
-press();tick(2);assert(#fired==4,"missing ammo blocks whole sequence")
+manual(rev,2);tick(2.02);assert(#fired==9,"missing gun ammo blocks extras")
 db.Children.Ammo.Value=2
+rev.Children.Ammo.Value=1
+manual(rev,2.5)
+for _,t in ipairs({2.52,2.54,2.56,2.58,2.60,2.62}) do tick(t) end
+assert(#fired==12 and rev.Children.Ammo.Value==0,"last manual bullet still launches two extras")
 for _,connection in ipairs(cleanup) do connection:Disconnect() end
-press();tick(3);assert(#fired==4,"unload stops sequence")
-print("PASS: triple native shots, ammo confirmation, cooldown, focus, restore and unload")
+rev.Children.Ammo.Value=1
+manual(rev,3);tick(3.02);assert(#fired==13,"unload stops extras")
+print("PASS: Always arms without firing, any manual gun starts two extras, ammo, focus and unload")
