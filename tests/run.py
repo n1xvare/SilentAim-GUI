@@ -32,7 +32,11 @@ with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
         for fixture in ['fire-routing', 'visual-sync']:
             text = (fixtures / (fixture+'.luau')).read_text(encoding='utf-8')
             text = text.replace('-- INSERT_SYNC_BLOCK', beam).replace('-- INSERT_NAMECALL_BLOCK', routing)
-            tactical = (fixtures/'tactical-origin.luau').read_text(encoding='utf-8') if name == 'silentaim_v2' and fixture == 'fire-routing' else ''
+            tactical = ''
+            if fixture == 'fire-routing' and name in ('silentaim_v2', 'zhd'):
+                tactical = (fixtures/'tactical-origin.luau').read_text(encoding='utf-8')
+                if name == 'zhd':
+                    tactical = tactical.replace('113928134622362', '138014591158268').replace('72718817924627', '113928134622362').replace('Value=80', 'Value=65').replace('V(80)', 'V(65)').replace('V(75)', 'V(60)').replace('V(90)', 'V(75)').replace('V(90.01)', 'V(75.01)').replace('V(91)', 'V(76)').replace('== 80', '== 65').replace('== 70', '== 55').replace('80-stud', '65-stud')
             text = text.replace('-- INSERT_TACTICAL_CASES', tactical)
             run_fixture(name+'-'+fixture, text, directory)
         if name != 'silentaim':
