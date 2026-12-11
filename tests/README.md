@@ -9,3 +9,5 @@ Validated with Luau 0.740. The runner compiles all five combat scripts and extra
 These tests do not connect to Roblox or send network requests. They cannot verify a game's live remote protocol, damage registration, visual rendering, or UI layout. Those still require an in-game smoke test.
 
 The v2 feature-port fixture also evaluates the real menu and shared target filters: legacy check migration, KO, selecting a visible candidate behind a blocked one, gun/melee detection, asynchronous friends, string/numeric crews, teams, and FOV. Imported visual features default to off.
+
+The Des Hood Triple Shot fixture equips the three configured guns in order, confirms each actual ammo decrease before continuing, enforces cooldown across bursts, restores the prior tool, and checks cancellation on focus loss or unload.
