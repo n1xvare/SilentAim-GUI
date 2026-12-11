@@ -35,7 +35,13 @@ local function gun(name,ammoCount,cooldown)
  node("IntValue","Ammo",x).Value=ammoCount
  node("NumberValue","Range",x).Value=70
  node("NumberValue","ShootingCooldown",x).Value=cooldown
- function x:Activate() self.Activated:Fire();fired[#fired+1]=self.Name;if consume then self.Children.Ammo.Value-=1 end end
+ function x:Activate()
+  self.Activated:Fire();fired[#fired+1]=self.Name
+  if consume and now >= (self.readyAt or 0) then
+   self.Children.Ammo.Value-=1
+   self.readyAt=now+cooldown
+  end
+ end
  function x:Deactivate() self.deactivated=(self.deactivated or 0)+1 end
  return x
 end
@@ -61,7 +67,7 @@ local function manual(tool,t) now=t;humanoid:EquipTool(tool);tool:Activate() end
 tick(0);press();tick(0.01)
 assert(#fired==0,"Always arms but does not auto-fire")
 manual(rev,0.02)
-for _,t in ipairs({0.03,0.05,0.07,0.09,0.11,0.13}) do tick(t) end
+for _,t in ipairs({0.03,0.05,0.07,0.09,0.11,0.13,0.15,0.17}) do tick(t) end
 assert(#fired==3 and fired[1]==rev.Name and fired[2]==db.Name and fired[3]==tact.Name,"three native shots in order")
 assert(rev.Children.Ammo.Value==5 and db.Children.Ammo.Value==1 and tact.Children.Ammo.Value==5,"real ammo use")
 assert(character.Children[rev.Name]==rev,"restore original tool")
@@ -83,9 +89,19 @@ manual(rev,2);tick(2.02);assert(#fired==9,"missing gun ammo blocks extras")
 db.Children.Ammo.Value=2
 rev.Children.Ammo.Value=1
 manual(rev,2.5)
-for _,t in ipairs({2.52,2.54,2.56,2.58,2.60,2.62}) do tick(t) end
+for _,t in ipairs({2.52,2.54,2.56,2.58,2.60,2.62,2.64,2.66}) do tick(t) end
 assert(#fired==12 and rev.Children.Ammo.Value==0,"last manual bullet still launches two extras")
+rev.Children.Ammo.Value=3
+db.Children.Ammo.Value=2
+manual(tact,3.2)
+for _,t in ipairs({3.22,3.24,3.26,3.28,3.30,3.32}) do tick(t) end
+assert(#fired==15 and character.Children[tact.Name]==tact,"tactical manual shot completes burst")
+manual(rev,3.4)
+for _,t in ipairs({3.42,3.44,3.46,3.48,3.52,3.60}) do tick(t) end
+assert(#fired==17 and tact.Children.Ammo.Value==2,"tactical waits for manual shot cooldown")
+for _,t in ipairs({3.66,3.68}) do tick(t) end
+assert(#fired==18 and tact.Children.Ammo.Value==1,"tactical fires after manual cooldown")
 for _,connection in ipairs(cleanup) do connection:Disconnect() end
 rev.Children.Ammo.Value=1
-manual(rev,3);tick(3.02);assert(#fired==13,"unload stops extras")
-print("PASS: Always arms without firing, any manual gun starts two extras, ammo, focus and unload")
+manual(rev,4);tick(4.02);assert(#fired==19,"unload stops extras")
+print("PASS: manual trigger, tactical cooldown/equip settle, ammo, focus and unload")

@@ -1162,6 +1162,14 @@ local function features(ctx)
     local triplePending
     local tripleGui = game:GetService("GuiService")
     local tripleNames = {"[Revolver]", "[Double-Barrel SG]", "[TacticalShotgun]"}
+    local function tripleCooldown(tool)
+        local value = tool:FindFirstChild("ShootingCooldown")
+        local cooldown = value and (value:IsA("NumberValue") or value:IsA("IntValue"))
+            and value.Value or tool:GetAttribute("ShootingCooldown")
+        if type(cooldown) ~= "number" or cooldown ~= cooldown
+            or cooldown < 0 or cooldown == math.huge then return 0.1 end
+        return cooldown
+    end
     local function tripleArmed()
         if tripleStopped or __DES_DEAD[1] or not Values[TR .. "Triple Shot Enabled"]
             or not tripleFocused or tripleGui.MenuIsOpen or UserInputService:GetFocusedTextBox() then return false end
@@ -1260,6 +1268,10 @@ local function features(ctx)
         if not ammo then return end
         tripleLastAmmo[tool] = ammo.Value
         tripleWatched[tool] = tool.Activated:Connect(function()
+            if tool.Parent == lp.Character then
+                local nextShot = os.clock() + math.max(tripleCooldown(tool), 0.03)
+                tripleLastShot[tool] = math.max(tripleLastShot[tool] or 0, nextShot)
+            end
             if tripleRunning or triplePending or not tripleArmed()
                 or tool.Parent ~= lp.Character then return end
             local current = ammo.Value
@@ -1316,7 +1328,8 @@ local function features(ctx)
             local valid = tripleTool(character, tool.Name)
             if valid ~= tool then tripleStop(true); return end
             pcall(function() humanoid:EquipTool(tool) end)
-            triplePhase, tripleNextAt = "ready", now
+            triplePhase, tripleNextAt = "ready",
+                now + (tool.Name == "[TacticalShotgun]" and 0.05 or 0)
         elseif triplePhase == "ready" then
             if tool.Parent ~= character then
                 if now + 0.04 > tripleDeadline then tripleStop(true) end
@@ -1325,9 +1338,7 @@ local function features(ctx)
             if now < tripleNextAt then return end
             local _, ammo = tripleTool(character, tool.Name)
             if not ammo then tripleStop(true); return end
-            local cooldownValue = tool:FindFirstChild("ShootingCooldown")
-            local cooldown = cooldownValue and cooldownValue.Value or 0.1
-            if type(cooldown) ~= "number" or cooldown < 0 or cooldown ~= cooldown then cooldown = 0.1 end
+            local cooldown = tripleCooldown(tool)
             if now < (tripleLastShot[tool] or 0) then return end
             tripleAmmoBefore = ammo.Value
             local ok = pcall(function() tool:Activate() end)
