@@ -37,13 +37,41 @@ local function all(...)
     return function() for _, p in ipairs(paths) do if not has(p) then return false end end return true end
 end
 
+-- Prefer distinct weapon protocols over generic Hood map folders. Several Des
+-- clones also contain Ignored/Drop and MainEvent, which used to match Boom Hood.
+local function classAt(path, class)
+    local current = game
+    for _, name in ipairs(path) do
+        current = current and current:FindFirstChild(name)
+        if not current then return false end
+    end
+    return current:IsA(class)
+end
+
+local function detectBoom()
+    return not classAt({"ReplicatedStorage", "ZHDModWarn"}, "RemoteEvent")
+        and classAt({"ReplicatedStorage", "Modules", "GunModule"}, "ModuleScript")
+        and classAt({"ReplicatedStorage", "MainEvent"}, "RemoteEvent")
+        and has({"Workspace", "Ignored", "Drop"})
+end
+
+local function detectDes()
+    return classAt({"ReplicatedStorage", "Stands"}, "Folder")
+        and classAt({"ReplicatedStorage", "MainEvent"}, "RemoteEvent")
+        and classAt({"ReplicatedStorage", "MainModule"}, "ModuleScript")
+end
+
+local function detectZHD()
+    return classAt({"ReplicatedStorage", "ZHDModWarn"}, "RemoteEvent")
+end
+
 local GAMES = {
     {
         id = "boomhood", name = "Boom Hood", script = "games/boomhood.lua",
         placeIds = { 113415569818535 },
         gameIds = { 10749136746 },
         -- characteristic parts of this game (Da Hood-like): the Ignored/Drop folder and the MainEvent remote
-        detect = all({ "Workspace", "Ignored", "Drop" }, { "ReplicatedStorage", "MainEvent" }),
+        detect = detectBoom,
     },
     {
         id = "ugc189707", name = "Game 189707", script = "games/ugc189707.lua",
@@ -60,14 +88,14 @@ local GAMES = {
         placeIds = { 128225198869243, 70664629667557, 106336635595718 },
         gameIds  = { 10781174241, 10781473376, 10779855347 },
         -- Des Hood has Stands folder in RS (distinguishes it from boomhood)
-        detect   = all({ "ReplicatedStorage", "Stands" }),
+        detect   = detectDes,
     },
     {
         id = "zhd", name = "ZHD", script = "games/zhd.lua",
         placeIds = { 138014591158268 },
         gameIds  = { 10750223358 },
         -- ZHD-specific remote used as a fingerprint (not present in Boom Hood or other Da Hood clones)
-        detect   = all({ "ReplicatedStorage", "ZHDModWarn" }),
+        detect   = detectZHD,
     },
 }
 
@@ -128,4 +156,3 @@ local fn, err = loadstring(src, "=" .. game_.script)
 if not fn then return notify(game_.script .. ": " .. tostring(err)) end
 local ran, runErr = pcall(fn)
 if not ran then notify(game_.name .. " failed to start: " .. tostring(runErr)) end
-

@@ -21,8 +21,12 @@ def run_fixture(name, text, directory):
 
 games = ['deshood', 'zhd', 'silentaim_v2', 'silentaim', 'boomhood']
 subprocess.run([args.compiler, '--null', *[str(root / 'games' / (n+'.lua')) for n in games]], check=True)
+subprocess.run([args.compiler, '--null', str(root/'loader.lua')], check=True)
 with tempfile.TemporaryDirectory(prefix='exora-tests-') as tmp:
     directory = Path(tmp)
+    loader = (root/'loader.lua').read_text(encoding='utf-8')
+    loader = block(loader, 'local ENV =', 'local function notify')
+    run_fixture('loader-detection', (fixtures/'loader.luau').read_text(encoding='utf-8').replace('-- INSERT_LOADER', loader), directory)
     for name in games[:-1]:
         source = (root / 'games' / (name+'.lua')).read_text(encoding='utf-8')
         for dead in ['__ZHD_DEAD', '__SAV2_DEAD', '__SALEGACY_DEAD']:
