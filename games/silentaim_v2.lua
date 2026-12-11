@@ -1109,17 +1109,12 @@ local function features(ctx)
     end))
 
     local selfTracer, targetTracer = nil, nil
-    local lastViewerUpdate = 0
-    track(RunService.Heartbeat:Connect(function()
+    track(RunService.RenderStepped:Connect(function()
         if not avEnabled() then
             if selfTracer then selfTracer.Transparency = 1 end
             if targetTracer then targetTracer.Transparency = 1 end
             return
         end
-        local now = os.clock()
-        if now - lastViewerUpdate < 1 / 20 then return end
-        lastViewerUpdate = now
-
         local char = lp.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local handle = hum and hum.Health > 0 and getHandle(char)
