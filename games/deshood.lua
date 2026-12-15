@@ -769,18 +769,22 @@ local function features(ctx)
             end
         end
         if count > 0 then center = center / count end
+        -- If the target center is valid, every pellet must have a valid
+        -- redirected path. Spread can push an individual pellet into a wall
+        -- or beyond range; use the already validated center in that case.
+        local centerHit = validatedTargetHit(context, aim)
         local changed, redirected = false, table.clone(pellets)
         for i, pellet in ipairs(pellets) do
             local originalPos = resultPosition(pellet)
             local offset = count > 0 and type(pellet) == "table" and typeof(pellet.AimPosition) == "Vector3"
                 and (pellet.AimPosition - center) or Vector3.zero
-            local hit = validatedTargetHit(context, aim + offset)
+            local hit = centerHit and (validatedTargetHit(context, aim + offset) or centerHit)
             if hit and (type(pellet) == "table" or typeof(pellet) == "RaycastResult") then
                 redirected[i] = physicalPellet(pellet, hit)
                 queueVisualShot(originalPos, hit.Position, handle, reportedOrigin)
                 changed = true
             else
-                -- Release the pending original visual without a delayed flash.
+                -- No legal target path or unsupported pellet shape.
                 queueVisualShot(originalPos, originalPos, handle, reportedOrigin)
             end
         end

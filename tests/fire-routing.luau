@@ -221,13 +221,15 @@ local originalPellets = {{Position=V(10), AimPosition=V(10)}, {Position=V(10), A
 local pelletCalls = 0
 rayOverride = function()
     pelletCalls += 1
-    if pelletCalls == 3 then return {Position=V(30), Instance=wall, Normal=V(-1), Distance=25} end
+    if pelletCalls == 4 then return {Position=V(30), Instance=wall, Normal=V(-1), Distance=25} end
     return nil
 end
 sent = send(table.pack("ShootGun", handle, false, originalPellets))
 assert(sent[4] ~= originalPellets, "clone redirected array")
 assert((sent[4][1].Position-target_pos).Magnitude == 0 and sent[4][1].Distance == 95 and sent[4][1].Material == "Plastic", "validated predicted pellet data")
-assert(sent[4][2] == originalPellets[2], "blocked pellet preserved independently")
+assert(sent[4][2] ~= originalPellets[2]
+    and (sent[4][2].Position-target_pos).Magnitude == 0,
+    "blocked spread pellet falls back to validated target center")
 assert(originalPellets[1].Position.x == 10, "input pellet not mutated")
 rayOverride = nil
 local helper = {_type="Instance", ClassName="BasePart", Parent=workspace, CanCollide=false, Transparency=1}
