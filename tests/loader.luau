@@ -34,6 +34,10 @@ game.PlaceId=113928134622362
 assert(chosen()=="silentaim","existing v2 place preserves profile")
 game.PlaceId=106336635595718
 assert(chosen()=="deshood","existing Des place")
+game.PlaceId=140035373308930;game.GameId=10787537586
+assert(chosen()=="deshood","shotgun-origin Des variant without Stands")
+game.PlaceId=0
+assert(chosen()=="deshood","shotgun-origin Des universe id")
 game.PlaceId=0;game.GameId=0
 env.EXORA_GAME="zhd"
 assert(chosen()=="zhd","explicit force preserved")

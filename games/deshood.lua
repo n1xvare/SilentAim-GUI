@@ -547,14 +547,15 @@ local function features(ctx)
         end
     end
 
-    local function queueVisualShot(original, redirected, handle)
+    local function queueVisualShot(original, redirected, handle, origin)
         if visualStopped or __DES_DEAD[1] then return end
         local from = resultPosition(original)
         if not from or typeof(redirected) ~= "Vector3" then return end
         -- Only capture data here. Do not call Instance methods, render, or yield:
         -- this function runs before old_nc forwards the original FireServer.
         visualShots[#visualShots + 1] = {
-            from = from, to = redirected, handle = handle, time = os.clock(),
+            from = from, to = redirected, handle = handle, origin = origin,
+            originResolved = typeof(origin) == "Vector3", time = os.clock(),
         }
         if #visualShots > VISUAL_LIMIT then table.remove(visualShots, 1) end
     end
@@ -635,6 +636,9 @@ local function features(ctx)
     local shotFindAncestor = game.FindFirstAncestorOfClass
     local shotFindClass = game.FindFirstChildOfClass
     local shotRaycast = workspace.Raycast
+    local function shotgunOriginVariant()
+        return game.PlaceId == 140035373308930 or game.GameId == 10787537586
+    end
 
     local function weaponShotRange(tool)
         -- The connected Des Hood client stores this as tool.Range.Value.
@@ -674,7 +678,7 @@ local function features(ctx)
         return true
     end
 
-    local function shotContext(handle, character, part)
+    local function shotContext(handle, character, part, reportedOrigin)
         local ok, context = pcall(function()
             local localChar = lp.Character
             if not localChar or not character or not character.Parent then return nil end
@@ -687,7 +691,19 @@ local function features(ctx)
             if not range then return nil end
             local muzzle = shotFindChild(handle, "Muzzle")
             local origin
-            if muzzle and shotIsA(muzzle, "Attachment") then
+            if shotgunOriginVariant()
+                and typeof(reportedOrigin) == "Vector3"
+                and (reportedOrigin - handle.Position).Magnitude <= 6 then
+                -- GunClient sends the exact origin in argument 3. Its shotgun
+                -- fallback is offset from Handle and ignores Handle.Muzzle.
+                origin = reportedOrigin
+            elseif shotgunOriginVariant() and tool.Name == "[Double-Barrel SG]" then
+                origin = (handle.CFrame * CFrame.new(0, 0.35, -2.2)).Position
+            elseif shotgunOriginVariant() and tool.Name == "[TacticalShotgun]" then
+                origin = (handle.CFrame * CFrame.new(0, 0.25, -2.5)).Position
+            elseif shotgunOriginVariant() and tool.Name == "[Revolver]" then
+                origin = (handle.CFrame * CFrame.new(-1, 0.4, 0)).Position
+            elseif muzzle and shotIsA(muzzle, "Attachment") then
                 origin = muzzle.WorldPosition
             elseif not muzzle and tool.Name == "[TacticalShotgun]" then
                 -- Some Des Hood copies omit the Tactical muzzle attachment.
@@ -742,7 +758,7 @@ local function features(ctx)
         return pellet
     end
 
-    local function redirectPhysicalPellets(pellets, context, aim, handle, preserveSpread)
+    local function redirectPhysicalPellets(pellets, context, aim, handle, preserveSpread, reportedOrigin)
         local center, count = Vector3.zero, 0
         if preserveSpread then
             for _, pellet in ipairs(pellets) do
@@ -761,11 +777,11 @@ local function features(ctx)
             local hit = validatedTargetHit(context, aim + offset)
             if hit and (type(pellet) == "table" or typeof(pellet) == "RaycastResult") then
                 redirected[i] = physicalPellet(pellet, hit)
-                queueVisualShot(originalPos, hit.Position, handle)
+                queueVisualShot(originalPos, hit.Position, handle, reportedOrigin)
                 changed = true
             else
                 -- Release the pending original visual without a delayed flash.
-                queueVisualShot(originalPos, originalPos, handle)
+                queueVisualShot(originalPos, originalPos, handle, reportedOrigin)
             end
         end
         return changed and redirected or pellets, changed
@@ -785,21 +801,23 @@ local function features(ctx)
         local isShot = args[1] == "ShootGun" or args[1] == "backdoor"
         if isShot and enabled() and targeting and saMethod() == "ShootGun" then
             local aim = target_pos
-            local context = shotContext(args[2], target_char, target_part)
+            local reportedOrigin = shotgunOriginVariant() and args[3] or nil
+            local context = shotContext(args[2], target_char, target_part, reportedOrigin)
+            local visualOrigin = context and context.origin or nil
             if type(args[4]) == "table" then
-                args[4] = redirectPhysicalPellets(args[4], context, aim, args[2], not cluster())
+                args[4] = redirectPhysicalPellets(args[4], context, aim, args[2], not cluster(), visualOrigin)
             elseif args[1] == "ShootGun" and typeof(args[4]) == "Vector3" and type(args[5]) == "table" then
                 local changed
-                args[5], changed = redirectPhysicalPellets(args[5], context, aim, args[2], false)
+                args[5], changed = redirectPhysicalPellets(args[5], context, aim, args[2], false, visualOrigin)
                 if changed then args[4] = aim end
             elseif typeof(args[5]) == "Vector3" then
                 local originalPos = args[5]
                 local hit = validatedTargetHit(context, aim)
                 if hit then
                     args[5] = hit.Position; args[6] = hit.Instance; args[7] = hit.Normal
-                    queueVisualShot(originalPos, hit.Position, args[2])
+                    queueVisualShot(originalPos, hit.Position, args[2], visualOrigin)
                 else
-                    queueVisualShot(originalPos, originalPos, args[2])
+                    queueVisualShot(originalPos, originalPos, args[2], visualOrigin)
                 end
             end
         end

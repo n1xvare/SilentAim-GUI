@@ -1,4 +1,5 @@
 local nativeTypeof = typeof
+local HAS_DES_VARIANT = false
 local nativeType = type
 local function typeof(value)
     return nativeType(value) == "table" and value._type or nativeTypeof(value)
@@ -243,6 +244,24 @@ helper.Transparency = 1
 helper.Parent = {ClassName="Model", Parent=workspace, Children={Humanoid={ClassName="Humanoid"}}}
 expectOriginal(single(), "invisible player part still blocks")
 rayOverride = nil
+if HAS_DES_VARIANT then
+game.PlaceId = 140035373308930
+weapon.Attributes.Range = 95
+target_part.Position = V(70)
+target_pos = V(80)
+expectedOrigin = V(2)
+local variantPellets = {{Position=V(10), AimPosition=V(10)}}
+sent = send(table.pack("ShootGun", handle, expectedOrigin, variantPellets))
+assert(sent[4] ~= variantPellets and (sent[4][1].Position-target_pos).Magnitude == 0,
+    "shotgun uses the origin sent to the server")
+assert(visualShots[#visualShots].origin == expectedOrigin,
+    "visual endpoint matches the server shot origin")
+game.PlaceId = nil
+weapon.Attributes.Range = 120
+target_part.Position = V(90)
+target_pos = V(100)
+expectedOrigin = muzzle.WorldPosition
+end
 rapidOn = true
 send(table.pack("ShootGun", handle, false, nil, V(10), {}, V(-1), nil, 1))
 rapidOn = false
