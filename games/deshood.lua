@@ -119,6 +119,7 @@ local function features(ctx)
     local Players          = game:GetService("Players")
     local RunService       = game:GetService("RunService")
     local UserInputService = game:GetService("UserInputService")
+    local GuiService       = game:GetService("GuiService")
     local lp               = Players.LocalPlayer
 
     local P = "Aim/SA/"
@@ -202,7 +203,7 @@ local function features(ctx)
         local bestD, bestPos, bestPart = math.huge, nil, nil
         for _, pt in ipairs(pts) do
             local wpos = (pt.part.CFrame * CFrame.new(pt.offset)).Position + vel * pred
-            local sc, on = cam:WorldToViewportPoint(wpos)
+            local sc, on = cam:WorldToScreenPoint(wpos)
             if on then
                 local d = (Vector2.new(sc.X, sc.Y) - screenPos).Magnitude
                 if d < bestD then bestD = d; bestPos = wpos; bestPart = pt.part end
@@ -332,7 +333,7 @@ local function features(ctx)
             if not part then continue end
             if byMouse then
                 -- proximity to mouse cursor (screen-space)
-                local sc, on = cam:WorldToViewportPoint(part.Position)
+                local sc, on = cam:WorldToScreenPoint(part.Position)
                 if not on then continue end
                 local d = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
                 if d < fov() and d < bd then
@@ -341,7 +342,7 @@ local function features(ctx)
                 end
             else
                 -- proximity to local player (world-space) — still must be within FOV on screen
-                local sc, on = cam:WorldToViewportPoint(part.Position)
+                local sc, on = cam:WorldToScreenPoint(part.Position)
                 if not on or sc.Z <= 0 then continue end
                 local screenD = (Vector2.new(sc.X, sc.Y) - mousePos).Magnitude
                 if screenD >= fov() then continue end
@@ -412,7 +413,9 @@ local function features(ctx)
             local char = t.Character
             target_char = char
             if scatter() then
-                local sp = proximity() and mousePos or Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+                local inset = GuiService:GetGuiInset()
+                local sp = proximity() and mousePos
+                    or Vector2.new(cam.ViewportSize.X/2 + inset.X, cam.ViewportSize.Y/2 + inset.Y)
                 local pos, part = getClosestPoint(char, sp)
                 if pos then
                     target_pos = pos; target_part = part; targeting = true
