@@ -247,6 +247,26 @@ helper.Parent = {ClassName="Model", Parent=workspace, Children={Humanoid={ClassN
 expectOriginal(single(), "invisible player part still blocks")
 rayOverride = nil
 if HAS_DES_VARIANT then
+clusterOn = false
+target_part.Position = V(20)
+target_pos = V(25)
+local farSpread = {
+    {Position=V(10), AimPosition=V(105, 5)},
+    {Position=V(10), AimPosition=V(105, -5)},
+}
+sent = send(table.pack("ShootGun", handle, false, farSpread))
+assert(math.abs(sent[4][1].Position.y - 1) < 0.001
+    and math.abs(sent[4][2].Position.y + 1) < 0.001,
+    "full-range shotgun spread scales to nearby target distance")
+clusterOn = true
+sent = send(table.pack("ShootGun", handle, false, farSpread))
+assert(sent[4][1].Position.y == 0 and sent[4][2].Position.y == 0,
+    "cluster mode removes spread")
+clusterOn = false
+target_part.Position = V(90)
+target_pos = V(100)
+end
+if HAS_DES_VARIANT then
 game.PlaceId = 140035373308930
 weapon.Attributes.Range = 95
 target_part.Position = V(70)

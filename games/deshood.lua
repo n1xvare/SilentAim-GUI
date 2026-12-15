@@ -769,6 +769,15 @@ local function features(ctx)
             end
         end
         if count > 0 then center = center / count end
+        local spreadScale = 1
+        if count > 0 and context then
+            -- GunClient places AimPosition at the weapon's full range.
+            -- Preserve its angular spread at the target's actual distance.
+            local sourceDistance = (center - context.origin).Magnitude
+            if sourceDistance > 0.001 then
+                spreadScale = math.min((aim - context.origin).Magnitude / sourceDistance, 1)
+            end
+        end
         -- If the target center is valid, every pellet must have a valid
         -- redirected path. Spread can push an individual pellet into a wall
         -- or beyond range; use the already validated center in that case.
@@ -777,7 +786,7 @@ local function features(ctx)
         for i, pellet in ipairs(pellets) do
             local originalPos = resultPosition(pellet)
             local offset = count > 0 and type(pellet) == "table" and typeof(pellet.AimPosition) == "Vector3"
-                and (pellet.AimPosition - center) or Vector3.zero
+                and (pellet.AimPosition - center) * spreadScale or Vector3.zero
             local hit = centerHit and (validatedTargetHit(context, aim + offset) or centerHit)
             if hit and (type(pellet) == "table" or typeof(pellet) == "RaycastResult") then
                 redirected[i] = physicalPellet(pellet, hit)

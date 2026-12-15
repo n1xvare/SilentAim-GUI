@@ -15,3 +15,5 @@ The Des Hood Triple Shot fixture checks that Always mode waits for a manual shot
 The Des Hood fire-routing fixture also covers the shotgun-origin variant: its server remote carries the exact muzzle point in argument 3, which must drive both range checks and local beam matching.
 
 Shotgun spread checks cover an individual pellet blocked by geometry: a legal target center keeps all pellets on validated paths, while a blocked center leaves the original shot alone.
+
+The nearby-target case verifies that redirected shotgun spread scales with target distance instead of copying the full-range endpoint offsets; Cluster Pellets still removes spread.
